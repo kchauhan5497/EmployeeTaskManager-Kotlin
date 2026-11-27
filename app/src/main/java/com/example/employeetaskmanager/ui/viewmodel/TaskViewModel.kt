@@ -4,11 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.employeetaskmanager.data.model.Task
 import com.example.employeetaskmanager.data.repository.TaskRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 data class TaskListUiState(
     val tasks: List<Task> = emptyList(),
@@ -25,59 +30,81 @@ data class TaskListUiState(
 class TaskViewModel(
     private val repository: TaskRepository
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(TaskListUiState())
-    val uiState: StateFlow<TaskListUiState> = _uiState.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    private val _titleInput = MutableStateFlow("")
+    private val _descriptionInput = MutableStateFlow("")
+
+    val uiState: StateFlow<TaskListUiState> = combine(
+        repository.tasks,
+        _isLoading,
+        _errorMessage,
+        _titleInput,
+        _descriptionInput
+    ) { tasks, isLoading, errorMessage, titleInput, descriptionInput ->
+        TaskListUiState(
+            tasks = tasks,
+            titleInput = titleInput,
+            descriptionInput = descriptionInput,
+            errorMessage = errorMessage,
+            isLoading = isLoading
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = TaskListUiState()
+    )
 
     init {
-        viewModelScope.launch {
-            repository.tasks.collect { tasks ->
-                _uiState.update { it.copy(tasks = tasks) }
-            }
-        }
         refreshTasks()
     }
 
     fun refreshTasks() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _isLoading.value = true
+            _errorMessage.value = null
             val result = repository.refreshTasks()
             result.fold(
                 onSuccess = {
-                    _uiState.update { it.copy(isLoading = false) }
+                    _isLoading.value = false
                 },
                 onFailure = { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = "Offline mode: Showing cached tasks (${error.localizedMessage ?: "Network error"})"
-                        )
+                    if (error is CancellationException) throw error
+                    _errorMessage.value = when (error) {
+                        is HttpException -> "Server error (${error.code()}). Showing cached tasks."
+                        is SocketTimeoutException -> "Connection timed out. Showing cached tasks."
+                        is IOException -> "Network connection unavailable. Showing cached tasks."
+                        else -> "Unable to sync tasks (${error.localizedMessage ?: "Network error"}). Showing cached tasks."
                     }
+                    _isLoading.value = false
                 }
             )
         }
     }
 
     fun onTitleInputChanged(newTitle: String) {
-        _uiState.update { it.copy(titleInput = newTitle, errorMessage = null) }
+        _titleInput.value = newTitle
+        _errorMessage.value = null
     }
 
     fun onDescriptionInputChanged(newDescription: String) {
-        _uiState.update { it.copy(descriptionInput = newDescription) }
+        _descriptionInput.value = newDescription
     }
 
     fun addTask() {
-        val currentTitle = _uiState.value.titleInput
+        val currentTitle = _titleInput.value
         if (currentTitle.trim().isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Task title cannot be empty") }
+            _errorMessage.value = "Task title cannot be empty"
             return
         }
 
-        val currentDescription = _uiState.value.descriptionInput
+        val currentDescription = _descriptionInput.value
         viewModelScope.launch {
             repository.addTask(currentTitle, currentDescription)
-            _uiState.update {
-                it.copy(titleInput = "", descriptionInput = "", errorMessage = null)
-            }
+            _titleInput.value = ""
+            _descriptionInput.value = ""
+            _errorMessage.value = null
         }
     }
 

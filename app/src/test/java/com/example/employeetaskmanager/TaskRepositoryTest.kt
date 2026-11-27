@@ -66,4 +66,110 @@ class TaskRepositoryTest {
         assertEquals(1, tasks.size)
         assertTrue(tasks.single().isCompleted)
     }
+
+    @Test
+    fun refreshTasks_missingTitle_usesUntitledTaskFallback() = runBlocking {
+        val json = """[{"userId": 1, "id": 100, "completed": true}]"""
+        val gson = com.google.gson.Gson()
+        val remoteTasks = gson.fromJson(json, Array<com.example.employeetaskmanager.data.remote.model.TaskResponse>::class.java).toList()
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> = remoteTasks
+        }
+
+        val testRepository = com.example.employeetaskmanager.data.repository.TaskRepository(dao, fakeApiService)
+        val result = testRepository.refreshTasks()
+
+        assertTrue(result.isSuccess)
+        val cached = dao.observeTasks().first().single()
+        assertEquals("100", cached.id)
+        assertEquals("Untitled Task", cached.title)
+        assertTrue(cached.isCompleted)
+    }
+
+    @Test
+    fun refreshTasks_missingId_skipsRecordWithoutGeneratingRandomId() = runBlocking {
+        val json = """
+            [
+                {"userId": 1, "title": "No ID Task", "completed": false},
+                {"userId": 1, "id": 200, "title": "Valid ID Task", "completed": false}
+            ]
+        """.trimIndent()
+        val gson = com.google.gson.Gson()
+        val remoteTasks = gson.fromJson(json, Array<com.example.employeetaskmanager.data.remote.model.TaskResponse>::class.java).toList()
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> = remoteTasks
+        }
+
+        val testRepository = com.example.employeetaskmanager.data.repository.TaskRepository(dao, fakeApiService)
+        val result = testRepository.refreshTasks()
+
+        assertTrue(result.isSuccess)
+        val cached = dao.observeTasks().first()
+        assertEquals(1, cached.size)
+        assertEquals("200", cached.single().id)
+        assertEquals("Valid ID Task", cached.single().title)
+    }
+
+    @Test
+    fun refreshTasks_missingCompleted_defaultsToFalse() = runBlocking {
+        val json = """[{"userId": 1, "id": 300, "title": "Task Without Completed"}]"""
+        val gson = com.google.gson.Gson()
+        val remoteTasks = gson.fromJson(json, Array<com.example.employeetaskmanager.data.remote.model.TaskResponse>::class.java).toList()
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> = remoteTasks
+        }
+
+        val testRepository = com.example.employeetaskmanager.data.repository.TaskRepository(dao, fakeApiService)
+        val result = testRepository.refreshTasks()
+
+        assertTrue(result.isSuccess)
+        val cached = dao.observeTasks().first().single()
+        assertEquals("300", cached.id)
+        assertFalse(cached.isCompleted)
+    }
+
+    @Test
+    fun refreshTasks_oneRecordWithMissingFields_doesNotStopOtherValidRecords() = runBlocking {
+        val json = """
+            [
+                {"userId": 1, "id": 1, "title": "First Task", "completed": false},
+                {"userId": 1, "title": "Skipped Task No ID", "completed": true},
+                {"userId": 1, "id": 3, "completed": true}
+            ]
+        """.trimIndent()
+        val gson = com.google.gson.Gson()
+        val remoteTasks = gson.fromJson(json, Array<com.example.employeetaskmanager.data.remote.model.TaskResponse>::class.java).toList()
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> = remoteTasks
+        }
+
+        val testRepository = com.example.employeetaskmanager.data.repository.TaskRepository(dao, fakeApiService)
+        val result = testRepository.refreshTasks()
+
+        assertTrue(result.isSuccess)
+        val cached = dao.observeTasks().first()
+        assertEquals(2, cached.size)
+        assertEquals("First Task", cached[0].title)
+        assertEquals("3", cached[1].id)
+        assertEquals("Untitled Task", cached[1].title)
+    }
+
+    @Test
+    fun refreshTasks_malformedJsonSyntax_returnsFailureResult() = runBlocking {
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> {
+                throw com.google.gson.JsonSyntaxException("Malformed JSON syntax")
+            }
+        }
+
+        val testRepository = com.example.employeetaskmanager.data.repository.TaskRepository(dao, fakeApiService)
+        val result = testRepository.refreshTasks()
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is com.google.gson.JsonSyntaxException)
+    }
 }

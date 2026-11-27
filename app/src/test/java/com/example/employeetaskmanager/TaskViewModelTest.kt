@@ -119,4 +119,105 @@ class TaskViewModelTest {
         assertEquals(1, state.pendingTasks)
         assertTrue(state.tasks.first().isCompleted)
     }
+
+    @Test
+    fun refreshTasks_http500_displaysServerErrorBanner() {
+        val http500Error = retrofit2.HttpException(
+            retrofit2.Response.error<List<com.example.employeetaskmanager.data.remote.model.TaskResponse>>(
+                500,
+                okhttp3.ResponseBody.create(null, "Server Error")
+            )
+        )
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> {
+                throw http500Error
+            }
+        }
+
+        val testRepo = TaskRepository(dao, fakeApiService)
+        val testViewModel = TaskViewModel(testRepo)
+
+        val state = testViewModel.uiState.value
+        assertEquals("Server error (500). Showing cached tasks.", state.errorMessage)
+        assertEquals(false, state.isLoading)
+    }
+
+    @Test
+    fun refreshTasks_socketTimeout_displaysTimeoutBanner() {
+        val timeoutError = java.net.SocketTimeoutException("Connection timed out")
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> {
+                throw timeoutError
+            }
+        }
+
+        val testRepo = TaskRepository(dao, fakeApiService)
+        val testViewModel = TaskViewModel(testRepo)
+
+        val state = testViewModel.uiState.value
+        assertEquals("Connection timed out. Showing cached tasks.", state.errorMessage)
+        assertEquals(false, state.isLoading)
+    }
+
+    @Test
+    fun refreshTasks_successfulApiSync_updatesUiStateTasksAndLoading() = kotlinx.coroutines.runBlocking {
+        val mockTasks = listOf(
+            com.example.employeetaskmanager.data.remote.model.TaskResponse(
+                userId = 1,
+                id = 999,
+                title = "API Synced Task",
+                completed = true
+            )
+        )
+
+        val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
+            override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> = mockTasks
+        }
+
+        val testRepo = TaskRepository(dao, fakeApiService)
+        val testViewModel = TaskViewModel(testRepo)
+
+        testViewModel.refreshTasks()
+
+        val state = testViewModel.uiState.value
+        assertEquals(false, state.isLoading)
+        assertNull(state.errorMessage)
+        assertEquals(1, state.tasks.size)
+        assertEquals("999", state.tasks.first().id)
+        assertEquals("API Synced Task", state.tasks.first().title)
+        assertTrue(state.tasks.first().isCompleted)
+    }
+
+    @Test
+    fun roomEmissions_continuouslyUpdateUiStateTasksAndCounts() = kotlinx.coroutines.runBlocking {
+        dao.insertTask(
+            com.example.employeetaskmanager.data.local.TaskEntity(
+                id = "task-10",
+                title = "Initial Task",
+                description = "Desc 10",
+                isCompleted = false
+            )
+        )
+
+        val stateBefore = viewModel.uiState.value
+        assertEquals(1, stateBefore.tasks.size)
+        assertEquals("Initial Task", stateBefore.tasks.first().title)
+
+        dao.insertTask(
+            com.example.employeetaskmanager.data.local.TaskEntity(
+                id = "task-20",
+                title = "Second Task",
+                description = "Desc 20",
+                isCompleted = true
+            )
+        )
+
+        val stateAfter = viewModel.uiState.value
+        assertEquals(2, stateAfter.tasks.size)
+        assertEquals(2, stateAfter.totalTasks)
+        assertEquals(1, stateAfter.completedTasks)
+        assertEquals(1, stateAfter.pendingTasks)
+    }
 }

@@ -4,11 +4,11 @@ import com.google.gson.annotations.SerializedName
 
 data class TaskResponse(
     @SerializedName("userId")
-    val userId: Int,
+    val userId: Int? = null,
     @SerializedName("id")
-    val id: Int,
+    val id: Int? = null,
     @SerializedName("title")
-    val title: String,
+    val title: String? = null,
     @SerializedName("completed")
-    val completed: Boolean
+    val completed: Boolean? = null
 )

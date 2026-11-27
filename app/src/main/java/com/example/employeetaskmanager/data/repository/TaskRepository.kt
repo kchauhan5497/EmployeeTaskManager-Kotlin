@@ -38,13 +38,20 @@ class TaskRepository(
         return try {
             val remoteTasks = taskApiService.getTasks()
             for (remote in remoteTasks) {
-                val entity = TaskEntity(
-                    id = remote.id.toString(),
-                    title = remote.title.trim(),
-                    description = "",
-                    isCompleted = remote.completed
-                )
-                taskDao.insertTask(entity)
+                try {
+                    val remoteId = remote.id ?: continue
+                    val rawTitle = remote.title?.trim()
+                    val title = if (!rawTitle.isNullOrEmpty()) rawTitle else "Untitled Task"
+                    val entity = TaskEntity(
+                        id = remoteId.toString(),
+                        title = title,
+                        description = "",
+                        isCompleted = remote.completed ?: false
+                    )
+                    taskDao.insertTask(entity)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                }
             }
             Result.success(Unit)
         } catch (e: Exception) {
