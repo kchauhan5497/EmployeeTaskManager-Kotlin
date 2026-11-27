@@ -14,7 +14,8 @@ data class TaskListUiState(
     val tasks: List<Task> = emptyList(),
     val titleInput: String = "",
     val descriptionInput: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isLoading: Boolean = false
 ) {
     val totalTasks: Int get() = tasks.size
     val completedTasks: Int get() = tasks.count(Task::isCompleted)
@@ -32,6 +33,27 @@ class TaskViewModel(
             repository.tasks.collect { tasks ->
                 _uiState.update { it.copy(tasks = tasks) }
             }
+        }
+        refreshTasks()
+    }
+
+    fun refreshTasks() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = repository.refreshTasks()
+            result.fold(
+                onSuccess = {
+                    _uiState.update { it.copy(isLoading = false) }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Offline mode: Showing cached tasks (${error.localizedMessage ?: "Network error"})"
+                        )
+                    }
+                }
+            )
         }
     }
 
