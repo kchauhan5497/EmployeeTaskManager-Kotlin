@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PendingActions
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -71,6 +73,49 @@ fun TaskListScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Loading Progress Indicator (Day 7 API Sync State)
+        if (uiState.isLoading) {
+            item {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // Error / Offline Banner (Day 7 API Sync Error State)
+        if (uiState.errorMessage != null && !uiState.errorMessage!!.contains("cannot be empty")) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = uiState.errorMessage!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Dashboard Welcome Header Card
         item {
             Card(
@@ -123,21 +168,44 @@ fun TaskListScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Day 2 Toast Action Trigger Button (Preserving Day 2 functionality)
-                    OutlinedButton(
-                        onClick = { onTaskDetailClick(context) },
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Task Detail Button Click", fontWeight = FontWeight.SemiBold)
+                        // Day 2 Toast Action Trigger Button
+                        OutlinedButton(
+                            onClick = { onTaskDetailClick(context) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = "Details", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        // Day 7 API Refresh Button
+                        Button(
+                            onClick = { viewModel.refreshTasks() },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            ),
+                            enabled = !uiState.isLoading
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = "Sync API", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -275,7 +343,7 @@ fun TaskListScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Add a new task above to get started with your daily tracking.",
+                            text = "Add a new task above or sync from API to get started.",
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
@@ -340,13 +408,13 @@ fun TaskListScreen(
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
                             )
                         },
-                        isError = uiState.errorMessage != null,
+                        isError = uiState.errorMessage != null && uiState.errorMessage!!.contains("cannot be empty"),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (uiState.errorMessage != null) {
+                    if (uiState.errorMessage != null && uiState.errorMessage!!.contains("cannot be empty")) {
                         Text(
                             text = uiState.errorMessage!!,
                             color = MaterialTheme.colorScheme.error,
@@ -554,7 +622,7 @@ fun StatusBadge(
         } else {
             MaterialTheme.colorScheme.tertiaryContainer
         },
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         modifier = modifier
     ) {
         Row(

@@ -1,28 +1,33 @@
 # Employee Task Manager - Requirements Document
 
-**Document Version:** 1.2 (Audited)  
-**Phase:** Day 3 Planning  
+**Document Version:** 1.3 (Day 6 API Planning & Requirements)  
+**Phase:** Week 2 — Tuesday (Day 6): Design Before Implementation (API Integration Planning)  
 **Project:** `EmployeeTaskManager-Kotlin`  
 
 ---
 
 ## 1. Project Objective
 
-The objective of the **Employee Task Manager** application is to provide a streamlined mobile interface for employees to view assigned tasks, create new tasks, update task completion status, and monitor task status in real time using modern Android and Jetpack Compose standards.
+The objective of the **Employee Task Manager** application is to provide a streamlined mobile interface for employees to view assigned tasks, create new tasks, update task completion status, and monitor task status in real time using modern Android and Jetpack Compose standards. 
+
+Building upon the completed local Room persistence layer, **Day 6 planning** introduces requirements for asynchronous, API-backed task retrieval from a remote mock service using an offline-first architecture.
 
 ---
 
 ## 2. Scope
 
-### In-Scope Capabilities
+### In-Scope Capabilities (Week 1 & Day 4 Baseline)
 - Displaying a list of employee tasks with titles, descriptions, and completion status.
 - Interface for adding new tasks with validation.
 - Marking pending tasks as complete.
+- Persistent local storage via Room (`employee_tasks.db`).
 - Visual status indicators distinguishing pending and completed tasks.
 - Maintaining compatibility with existing Day 1 and Day 2 activity lifecycle tracking and logging.
 
-### Core Requirement Baseline
-> *"Employees must view tasks, add tasks, mark complete, and see status."*
+### In-Scope Planning Capabilities (Day 6 API Integration)
+- Planning remote task retrieval from a mock REST API endpoint (`GET /tasks`).
+- Handling remote UI states: **Loading**, **Success**, **Empty**, **Offline / Network Failure**, and **Server Error (5xx)**.
+- Defining offline-first caching where successful API responses populate the local Room database, ensuring seamless offline availability.
 
 ---
 
@@ -32,9 +37,12 @@ The objective of the **Employee Task Manager** application is to provide a strea
 | :--- | :--- | :--- |
 | **FR-1** | Task List View | The system shall display a list of all current tasks showing their title, description, and status. |
 | **FR-2** | Add Task | The system shall provide an input interface allowing employees to submit a new task with a title and optional description. |
-| **FR-3** | Mark Complete | The system shall allow employees to mark a Pending task as Completed. Completion is one-way and idempotent; repeating the action leaves the task Completed. |
+| **FR-3** | Mark Complete | The system shall allow employees to mark a Pending task as Completed. Completion is one-way and idempotent. |
 | **FR-4** | Status Visibility | The system shall visually distinguish between "Pending" and "Completed" tasks using clear status badges or indicators. |
-| **FR-5** | Input Validation | The system shall reject blank or whitespace-only task titles after trimming. No fixed maximum title length is defined for this phase; long titles must wrap in the UI. |
+| **FR-5** | Input Validation | The system shall reject blank or whitespace-only task titles after trimming. |
+| **FR-6** | Remote Task Retrieval (New) | The system shall support fetching remote tasks from a mock backend API when network connectivity is available. |
+| **FR-7** | Offline-First Caching (New) | The system shall cache fetched remote tasks into the local Room database so that tasks remain accessible offline. |
+| **FR-8** | Remote UI States (New) | The system shall manage and render distinct UI states during remote synchronization: Loading indicator, Success list, Empty placeholder, Offline fallback notice, and Server Error alert. |
 
 ---
 
@@ -43,10 +51,10 @@ The objective of the **Employee Task Manager** application is to provide a strea
 | Requirement ID | Category | Description |
 | :--- | :--- | :--- |
 | **NFR-1** | Usability | The user interface shall use Jetpack Compose and Material 3 design principles for a clean, intuitive layout. |
-| **NFR-2** | Performance | Task additions and status updates should appear promptly without noticeable UI delays. |
+| **NFR-2** | Performance | Task additions, remote synchronization, and status updates should occur without blocking the main UI thread. |
 | **NFR-3** | Compatibility | The application shall be compatible with Android API 24+ (minSdk 24, targetSdk 37). |
-| **NFR-4** | Architecture | Code shall follow separation of concerns separating Compose UI, State management, and Data models. |
-| **NFR-5** | Preservation | Existing Day 1 and Day 2 functionality (Activity lifecycle callbacks, `MainActivity.kt` logging, and Toast handlers) shall remain untouched and fully operational. |
+| **NFR-4** | Architecture | Code shall follow separation of concerns separating Compose UI, State management, Repository abstraction, and Remote/Local data sources. |
+| **NFR-5** | Preservation | Existing Day 1 and Day 2 functionality (Activity lifecycle callbacks, `MainActivity.kt` logging, and Toast handlers) and Day 4 Room persistence shall remain untouched and fully operational. |
 
 ---
 
@@ -64,42 +72,33 @@ The objective of the **Employee Task Manager** application is to provide a strea
 - **US-4 (See Task Status):**  
   *As an employee, I want to clearly see the status of each task so that I can distinguish between pending and completed tasks.*
 
+- **US-5 (Fetch Remote Tasks - New):**  
+  *As an employee, I want the app to fetch the latest tasks from the server when I open the screen, so that I always see up-to-date assignments.*
+
+- **US-6 (Offline & Error Handling - New):**  
+  *As an employee, I want the app to gracefully show cached tasks when I am offline or display an error message if the server fails, so that I am never left staring at a broken screen.*
+
 ---
 
-## 6. Edge Cases
+## 6. Edge Cases & Remote UI States
 
 1. **Empty Task List:**  
-   When no tasks exist in the application, the system displays an explicit empty state placeholder message (*"No tasks available. Add a new task to get started!"*) rather than a blank screen.
+   When no tasks exist locally or remotely, the system displays an explicit empty state placeholder message (*"No tasks available"*).
 
 2. **Empty Task Title:**  
    If an employee attempts to submit a task with an empty or whitespace-only title, the system blocks creation and displays an inline validation error (*"Task title cannot be empty"*).
 
-3. **Duplicate Task:**  
-   Duplicate task titles are explicitly allowed, but every task must be assigned a unique task ID (e.g., UUID) to ensure distinct identity and prevent state management key collisions.
+3. **Loading State:**  
+   When fetching tasks from the mock API, a shimmer or circular progress indicator is displayed while preserving previously cached local tasks (stale-while-revalidate pattern) or presenting a full-screen loader if no cache exists.
 
-4. **Very Long Task Title:**  
-   If a task title exceeds standard line length (e.g., > 100 characters), the UI layout wraps text cleanly with multi-line support without clipping or breaking card boundaries.
+4. **Network Failure / Offline State:**  
+   When the device lacks internet connectivity, the repository catches the `IOException`, falls back gracefully to the local Room database cache, and displays a subtle offline banner while rendering locally available tasks.
 
-5. **Multiple Task Additions:**  
-   If multiple tasks are added in rapid succession, the state holder queues and processes state updates sequentially without crashing or dropping items.
+5. **Server Error (5xx / 4xx):**  
+   If the remote server returns a 500 Internal Server Error or 404 Not Found, the application logs the error, falls back to the local Room cache, and displays an informative snackbar or error banner (*"Unable to sync with server. Showing cached tasks."*).
 
-6. **Marking an Already Completed Task Complete:**  
-   If an employee attempts to complete a task that is already completed, the system handles the event idempotently without corrupting state or triggering errors.
-
-7. **Task Status Visibility:**  
-   Task status indicators maintain high color contrast and iconography (e.g., checkmarks, distinct badges) across both Light and Dark Material 3 themes.
-
-8. **Invalid Input:**  
-   Inputs containing leading/trailing whitespace are sanitized automatically using `trim()`.
-
-9. **App Restart and Data Persistence:**  
-   - Initial implementation may use in-memory storage appropriate to the existing project structure.
-   - Tasks are not guaranteed to survive application process destruction.
-   - UI state should be retained across configuration changes (such as screen rotation) where applicable.
-   - Persistent database storage (e.g., Room database) is designated as a future architectural enhancement.
-
-10. **Unexpected User Interactions:**  
-    Rapid navigation or configuration changes (e.g., screen rotation, activity pause/resume) preserve UI state without losing uncommitted input or crashing.
+6. **Malformed JSON / Invalid Response:**  
+   If the API returns unexpected or malformed JSON data, the parser handles parsing exceptions safely without crashing the app, retaining local fallback data.
 
 ---
 
@@ -138,34 +137,49 @@ The objective of the **Employee Task Manager** application is to provide a strea
 ### AC-7: One-Way, Idempotent Completion
 - **Given** a task is Pending,
 - **When** the employee marks it complete,
-- **Then** its status becomes Completed and remains Completed after any repeated completion action; it cannot return to Pending.
+- **Then** its status becomes Completed and remains Completed after any repeated completion action.
+
+### AC-8: API Loading State (New)
+- **Given** the app initiates a remote task fetch,
+- **When** the network request is in flight,
+- **Then** the UI reflects a loading state (e.g., refreshing indicator or shimmer) without freezing interaction.
+
+### AC-9: Successful API Sync & Caching (New)
+- **Given** the mock API returns a successful list of remote tasks,
+- **When** the repository receives the response,
+- **Then** tasks are saved into the local Room database and emitted reactively to the UI via Room `Flow`.
+
+### AC-10: Offline Fallback (New)
+- **Given** the device has no internet connection,
+- **When** the app attempts to fetch remote tasks,
+- **Then** the network exception is caught, cached Room tasks are displayed, and an offline notification banner is shown.
+
+### AC-11: Server Error Handling (New)
+- **Given** the server returns an HTTP 500 error,
+- **When** task synchronization is attempted,
+- **Then** the error is handled gracefully, local cached data is displayed, and a server error message is shown to the user.
 
 ---
 
-## 8. Out-of-Scope Features & Resolved Questions
+## 8. Out-of-Scope Features
 
-- **Task Priority and Due Date Fields:** OUT OF SCOPE for initial task management requirements.
-- **Pre-populated Sample Tasks:** OUT OF SCOPE; application will initially display an empty task list rather than sample tasks.
-- Remote cloud server database synchronization (Firebase / REST APIs).
-- User authentication and role-based access control (Admin vs. Employee accounts).
-- Scheduled background push notifications or system alarms.
-- Exporting task lists to external formats (PDF, CSV, Excel).
+- Task Priority and Due Date Fields (Out of scope).
+- User authentication and role-based access control (Admin vs. Employee).
+- Real-time WebSockets or push notifications for server changes.
 
 ---
 
 ## 9. Assumptions and Constraints
 
-### Data Persistence & State Assumptions
-- **In-Memory Storage:** Initial implementation uses in-memory storage suitable for the existing project structure.
-- **Process Lifetime:** Tasks exist for the duration of the active app process and are not guaranteed to survive process destruction.
-- **Configuration Resilience:** UI state and task input should be retained across configuration changes (e.g., device rotation).
-- **Future Enhancement:** Persistent storage (e.g., Room database / DataStore) is planned as a future enhancement.
+### Data Persistence & API Assumptions
+- **Mock API Service:** Assumes a standard REST mock API endpoint (e.g., JSONPlaceholder or MockAPI) returning JSON arrays of task objects.
+- **Offline-First Principle:** Local Room database remains the single source of truth for the UI (`Flow<List<Task>>`), ensuring fast startup and offline resilience.
+- **Planning Phase Constraint:** No actual networking code or dependencies will be added today (Day 6 planning only).
 
 ### Project Constraints
-1. **Source Code Protection:** All Day 1 and Day 2 implementations in `MainActivity.kt` (lifecycle callbacks, `onTaskDetailButtonClicked`, `showTaskDetailToast`, `Logcat` logging under tag `"EmployeeApp"`) must remain 100% intact.
-2. **Build Configuration Protection:** No modifications to Gradle dependencies (`build.gradle.kts`, `libs.versions.toml`) or `AndroidManifest.xml`.
-3. **Planning Phase Constraint:** No Kotlin code implementation during this requirement step.
-4. **Scope Constraint:** No unnecessary screen navigation added unless strictly justified by the core requirements.
+1. **Source Code Protection:** All existing Day 1, Day 2, and Day 4 implementations (`MainActivity.kt`, Room persistence, ViewModels, Compose UI) must remain 100% intact and functional.
+2. **Build File Protection:** No edits to `app/build.gradle.kts`, `gradle/libs.versions.toml`, or `AndroidManifest.xml` during planning.
+3. **Trainer Approval:** Trainer approval status remains **PENDING**.
 
 ---
 

@@ -1,23 +1,13 @@
-# Day 3 Architecture Decisions
+# Architecture & Design Decisions
 
-**Status:** Proposed plan; trainer approval pending  
-**Date:** 2026-11-17
+## D7-1: Retrofit with Gson for REST API Integration
+- **Decision:** Integrated Retrofit (`2.9.0`) with Gson converter for fetching remote task items from JSONPlaceholder (`GET /todos`).
+- **Rationale:** Retrofit provides a clean, robust, type-safe HTTP client architecture that integrates seamlessly with Kotlin coroutines (`suspend` functions).
 
-## D3-1: Use MVVM with a repository
-Keep Compose UI, UI state/event handling, and task data operations in separate layers:
+## D7-2: Offline-First Repository Pattern with Room Caching
+- **Decision:** Implemented `refreshTasks()` in `TaskRepository` to fetch remote tasks from the API, map them to Room entities, and upsert them into the local Room database (`employee_tasks.db`).
+- **Rationale:** Room remains the single source of truth for the UI (`Flow<List<Task>>`). This ensures instant app startup, offline availability, and resilience against network failures or server outages.
 
-`TaskListScreen → TaskViewModel → TaskRepository → In-Memory Storage`.
-
-- The screen renders tasks and input controls, collects UI state, and forwards user actions.
-- The ViewModel validates input, handles UI events, retains its repository reference across configuration changes, and exposes `StateFlow<TaskListUiState>`.
-- The repository provides task read/write operations and owns `MutableStateFlow<List<Task>>`, the task data source.
-- The in-memory flow is process-local; data loss after process destruction is an accepted limitation for this phase.
-
-## D3-2: Keep task completion one-way and idempotent
-A Pending task can become Completed. Repeating the completion action leaves it Completed; the action never returns it to Pending.
-
-## D3-3: Do not add persistence or dependencies in Day 3
-Use the existing dependencies and in-memory storage. Room persistence is a future enhancement, not part of this plan.
-
-## D3-4: Preserve existing Day 1 and Day 2 behavior
-The planned Activity integration must retain existing lifecycle logging and Toast behavior. The implementation plan does not authorize coding; Coding Status remains **NOT STARTED** until separately authorized.
+## D7-3: ViewModel StateFlow with Loading and Error Handling
+- **Decision:** Extended `TaskListUiState` to include `isLoading` and `errorMessage` flags, supporting Loading, Content, and Error UI states.
+- **Rationale:** Provides clear user feedback during background API synchronization while maintaining previously cached tasks (stale-while-revalidate / graceful fallback pattern).

@@ -1,261 +1,160 @@
-# Employee Task Manager - Day 3 Development Plan
+# Employee Task Manager - Development Plan
 
-**Document Version:** 1.3 (Audit Revised)  
-**Phase:** Day 3 Planning & Architecture Review  
+**Document Version:** 1.4 (Day 6 API Integration Planning)  
+**Phase:** Week 2 — Tuesday (Day 6): Design Before Implementation  
 **Project:** `EmployeeTaskManager-Kotlin`  
 
 ---
 
 ## 1. Project Objective & Core Baseline
 
-The objective of Day 3 development for **Employee Task Manager** is to introduce a clean, scalable, yet beginner-friendly MVVM (Model-View-ViewModel) architecture enabling employees to interact with tasks.
+The objective of Week 2 Day 6 development planning for **Employee Task Manager** is to design an asynchronous, API-backed task retrieval and synchronization mechanism using modern Android MVVM architecture, Retrofit/Ktor network abstractions, and offline-first Room caching.
 
 > **Core Requirement Baseline:**  
-> *"Employees must view tasks, add tasks, mark complete, and see status."*
+> *"Employees must view tasks, add tasks, mark complete, see status, and sync tasks from a remote mock API with offline fallback."*
 
 ---
 
-## 2. Current Project Architecture
+## 2. Current Project Architecture (As-Built Room Baseline)
 
-The application currently operates on a single-Activity Jetpack Compose baseline:
-
-- **Root Activity (`MainActivity.kt`):** Extends `ComponentActivity`, handles Android Activity lifecycle overrides (`onCreate`, `onStart`, `onResume`, `onPause`, `onStop`), and outputs Logcat debug logs under tag `"EmployeeApp"`.
-- **UI Container:** Hosts Jetpack Compose content via `setContent { EmployeeTaskManagerTheme { Scaffold { ... } } }`.
-- **Initial Composable UI:** Renders a baseline `@Composable Greeting` function with greeting text and a **"Task Detail Button Click"** button.
-- **Event Flow:** Function-based callback chain inside `MainActivity.kt`:  
-  `Button.onClick` $\rightarrow$ `onTaskDetailButtonClicked(context)` $\rightarrow$ `showTaskDetailToast(context)` $\rightarrow$ `Toast.makeText()`.
+The application currently operates on an as-built Room-backed MVVM architecture:
+- **UI (`TaskListScreen.kt`):** Jetpack Compose screen with vertical scrolling via `LazyColumn`.
+- **ViewModel (`TaskViewModel.kt`):** Activity-scoped state holder managing `TaskListUiState` and user actions.
+- **Repository (`TaskRepository.kt`):** Bridges domain `Task` models and Room persistence entities (`TaskEntity` via `TaskDao`).
+- **Database (`TaskDatabase.kt` & `TaskDao.kt`):** Room SQLite database (`employee_tasks.db`) providing reactive `Flow<List<TaskEntity>>`.
 
 ---
 
-## 3. Proposed Architecture & Architectural Justification
+## 3. Proposed API Integration Architecture & Approach
 
-To fulfill requirements while maintaining separation of concerns, the proposed Day 3 architecture introduces modern Android MVVM layers:
+To support remote task synchronization without losing offline capability or breaking existing Room persistence, we adopt the **Offline-First Repository Pattern**:
 
 ```mermaid
 flowchart LR
-    UI["TaskListScreen<br/>Compose UI: renders tasks and inputs; collects UI state"]
-    VM["TaskViewModel<br/>State holder: validates input, handles user actions, exposes TaskListUiState"]
-    REPO["TaskRepository<br/>Data operations: adds tasks, marks completion; owns task data source"]
-    STORE["In-Memory Storage<br/>MutableStateFlow&lt;List&lt;Task&gt;&gt;: holds and emits the task list"]
+    UI["TaskListScreen<br/>Compose UI"]
+    VM["TaskViewModel<br/>Exposes State & UI Events"]
+    REPO["TaskRepository<br/>Coordinates Remote API & Local Room"]
+    API["Mock REST API<br/>GET /tasks"]
+    DAO["TaskDao<br/>Room Database"]
 
-    UI -->|"User actions: add task or mark complete"| VM
-    VM -->|"Validated task operations"| REPO
-    REPO -->|"Writes task-list updates"| STORE
-    STORE -->|"Task list emitted by repository MutableStateFlow"| VM
-    VM -->|"TaskListUiState via StateFlow"| UI
+    UI -->|"User Action / Refresh"| VM
+    VM -->|"Request tasks"| REPO
+    REPO -->|"1. Fetch remote tasks"| API
+    API -->|"JSON Response"| REPO
+    REPO -->|"2. Cache into Room"| DAO
+    DAO -->|"3. Emit Flow<List<TaskEntity>>"| REPO
+    REPO -->|"4. Flow<List<Task>>"| VM
+    VM -->|"TaskListUiState"| UI
 ```
 
-### Architectural Justification & Beginner-Friendliness
-- **Why MVVM & Repository?** Separating the UI (`TaskListScreen`), state management (`TaskViewModel`), and data operations (`TaskRepository`) establishes clean boundaries, modular testability, and prepares the codebase for future database persistence (such as Room) without requiring UI rewrites.
-- **Beginner-Friendly Design:** The implementation avoids complex dependency injection frameworks (like Hilt) for Day 3, keeping instantiation straightforward.
-- **No Unnecessary Dependencies:** The architecture relies entirely on existing Jetpack Compose BOM (`2026.02.01`) and lifecycle dependencies already present in the project. No new Gradle dependencies or modifications are introduced.
-
-### Component Responsibilities
-
-#### 1. SCREEN – `TaskListScreen.kt`
-- Renders the primary user interface using Jetpack Compose and Material 3 components.
-- Displays the scrollable list of tasks (`LazyColumn`) with status badges.
-- Displays an empty state message (*"No tasks available. Add a new task to get started!"*) when zero tasks exist.
-- Provides a required Task Title input field, an optional multi-line Task Description input field, inline validation error feedback, and an "Add Task" button.
-- Includes an accessible action button or header to trigger the Day 2 Task Detail Toast (`showTaskDetailToast(context)`).
-- Captures employee interactions and delegates actions to `TaskViewModel`.
-
-#### 2. VIEWMODEL – `TaskViewModel.kt`
-- Extends `androidx.lifecycle.ViewModel`.
-- Holds and exposes the UI state (`StateFlow<TaskListUiState>`) containing task items and validation error state (`errorMessage: String?`).
-- Instantiates and retains `TaskRepository` within its lifecycle scope. Because ViewModels survive configuration changes (such as screen rotation), in-memory task data is retained across rotations without requiring Singleton complexity.
-- Validates task input (ensuring task title is non-empty after `trim()`).
-- Translates UI actions into repository operations (adding task, marking task complete).
-
-#### 3. REPOSITORY – `TaskRepository.kt`
-- Manages in-memory task data operations using a `MutableStateFlow<List<Task>>`.
-- Provides methods: `getTasks()`, `addTask(title, description)`, `markTaskComplete(taskId)`.
-- No Singleton pattern is introduced since ViewModel retention provides sufficient lifecycle scoping for in-memory data during configuration changes.
-
-#### 4. STORAGE – Local In-Memory Storage & Data Loss Notice
-- Uses an in-memory `MutableStateFlow<List<Task>>` and assigns a unique identifier (`id: String = UUID.randomUUID().toString()`) to every created task to guarantee unique keys and robust duplicate-title handling.
-- **Data Loss Warning:** Because storage is purely in-memory, **process destruction** (e.g., the OS reclaiming system memory while the app is in the background) will result in task data loss. Persistent storage (Room database) is designated as a future enhancement.
+### Architectural Justification
+- **Single Source of Truth:** The UI always observes the local Room database `Flow`. When the repository fetches tasks from the mock API, it updates Room, which in turn emits the fresh list to the ViewModel and UI. This guarantees instant load times and seamless offline support.
+- **Resilience:** If network requests fail (offline or server error 500), the app continues functioning normally using the existing Room cache.
 
 ---
 
-## 4. Proposed File Structure & `MainActivity.kt` Integration Plan
+## 4. Proposed File Additions for Future Implementation
 
-### Existing Files & Integration Plan
+When implementation is approved by the trainer in future phases, the following components will be introduced:
 
-| File Path | Status | Responsibility / Modification Plan |
+| Component | Future File Path | Responsibility |
 | :--- | :--- | :--- |
-| `app/src/main/java/.../MainActivity.kt` | **Targeted Update** | Hosts Activity lifecycle overrides (`onCreate`, `onStart`, `onResume`, `onPause`, `onStop`), Logcat debugging logs under tag `"EmployeeApp"`, and Day 2 Toast handlers (`onTaskDetailButtonClicked`, `showTaskDetailToast`). During future implementation, its `setContent` block will undergo a targeted update to render `TaskListScreen` inside `EmployeeTaskManagerTheme`, while strictly preserving all existing lifecycle callbacks, Logcat messages, and the Day 2 Toast functionality (accessible via an action trigger in the task list UI). |
-| `app/src/main/java/.../ui/theme/Color.kt` | **Reused Unchanged** | Defines Material 3 color palette. |
-| `app/src/main/java/.../ui/theme/Theme.kt` | **Reused Unchanged** | Defines `EmployeeTaskManagerTheme` wrapper. |
-| `app/src/main/java/.../ui/theme/Type.kt` | **Reused Unchanged** | Defines typography styles. |
-| `AndroidManifest.xml` | **Preserved Unchanged** | App manifest and `.MainActivity` launcher declaration. |
-| `app/build.gradle.kts` | **Preserved Unchanged** | App build configuration and dependencies. |
+| **API Model** | `data/remote/model/TaskResponse.kt` | DTO (Data Transfer Object) representing remote JSON task response fields. |
+| **API Service** | `data/remote/TaskApiService.kt` | Retrofit or Ktor interface defining REST endpoints (`GET /tasks`). |
+| **Remote Data Source** | `data/remote/RemoteTaskDataSource.kt` | Wrapper executing network calls safely inside `withContext(Dispatchers.IO)` with exception handling. |
+| **Network Monitor** | `util/NetworkConnectivityObserver.kt` | Optional utility monitoring active internet connectivity. |
 
-### Proposed New Files
+---
 
-```text
-app/src/main/java/com/example/employeetaskmanager/
-│
-├── data/
-│   ├── model/
-│   │   └── Task.kt                  <-- Task data class & status enum
-│   └── repository/
-│       └── TaskRepository.kt        <-- In-memory data source & operations
-│
-└── ui/
-    ├── viewmodel/
-    │   └── TaskViewModel.kt         <-- State management & UI events
-    └── screens/
-        └── TaskListScreen.kt        <-- Jetpack Compose UI screen
+## 5. Mock API Contract Specification
+
+To plan network integration, we define the following mock REST API contract (assuming a standard JSON mock service such as MockAPI or JSONPlaceholder):
+
+### Endpoint: `GET /tasks`
+- **HTTP Method:** `GET`
+- **Base URL:** `https://api.mockservicedemo.com/v1/`
+- **Endpoint Path:** `tasks`
+- **Query Parameters:** None required for basic task retrieval.
+
+### Successful JSON Response (`HTTP 200 OK`)
+```json
+[
+  {
+    "id": "t-101",
+    "title": "Prepare Q3 Presentation",
+    "description": "Compile financial metrics and slides.",
+    "isCompleted": false
+  },
+  {
+    "id": "t-102",
+    "title": "Review Code PRs",
+    "description": "Check pull requests for security and lint warnings.",
+    "isCompleted": true
+  }
+]
 ```
 
-### Responsibilities of Proposed New Files
+### Empty Response (`HTTP 200 OK`)
+```json
+[]
+```
 
-1. **`data/model/Task.kt`**
-   - Data class `Task(val id: String = UUID.randomUUID().toString(), val title: String, val description: String = "", val isCompleted: Boolean = false)`.
-
-2. **`data/repository/TaskRepository.kt`**
-   - Class defining in-memory operations: `getTasks()`, `addTask(title, description)`, `markTaskComplete(taskId)`.
-
-3. **`ui/viewmodel/TaskViewModel.kt`**
-   - Exposes `uiState: StateFlow<TaskListUiState>`.
-   - Manages input states, validation logic, error messaging (`errorMessage: String?`), and task operations.
-
-4. **`ui/screens/TaskListScreen.kt`**
-   - Composable UI rendering `Card` layout for task items, required Title input field, optional multi-line Description input field, inline validation error text, "Add Task" button, status badges, empty state, and Day 2 Toast action trigger.
+### Error Scenarios & Handling Strategy
+1. **Network Failure / Offline (`IOException` / `UnknownHostException`):**
+   - *Handling:* Caught in repository/data source; application falls back to Room cache and emits an offline warning state.
+2. **Server Error (`HTTP 500 Internal Server Error`):**
+   - *Handling:* Retrofit HttpException caught; logged to Logcat; application falls back to local Room database.
+3. **Malformed JSON / Parsing Error (`JsonDataException`):**
+   - *Handling:* Caught safely; prevents app crash; retains local fallback cache.
 
 ---
 
-## 5. Core Feature Specifications
+## 6. Error-Handling & Remote UI States Strategy
 
-### 1. Task Completion (One-Way & Idempotent)
-- **Behavior:** Task completion is strictly **one-way** (Pending $\rightarrow$ Completed). 
-- Once an employee marks a task as complete (`isCompleted = true`), it cannot be toggled back to Pending.
-- Re-clicking complete on an already completed task is handled **idempotently** (it remains completed without errors or state corruption).
-
-### 2. Validation & Add Task Button Behavior
-- **Validation Rule:** Task titles must be non-empty and contain non-whitespace characters after `.trim()`.
-- **Inline Feedback:** If an employee attempts to add a task with a blank or whitespace-only title, the UI state updates `errorMessage` to `"Task title cannot be empty"`, the `OutlinedTextField` enters an `isError` state displaying inline error text, and task addition is blocked.
-- **Button Behavior:** The "Add Task" button remains active; clicking it triggers validation. Upon successful addition, input fields are cleared and `errorMessage` is reset to `null`.
-
-### 3. UI Input & Text Wrapping
-- **Task Title:** Required `OutlinedTextField` supporting standard single-line input with automatic text wrapping for long titles.
-- **Task Description:** Optional `OutlinedTextField` configured for multi-line text input.
-- **Card Layout:** Task cards wrap long titles and descriptions cleanly across multiple lines without clipping or breaking layout boundaries.
+The `TaskListUiState` will be extended to support remote synchronization flags:
+- `isLoading: Boolean` — indicates background or initial sync is in progress.
+- `errorMessage: String?` — holds synchronization warning messages or validation errors.
+- `isOffline: Boolean` — indicates network unavailability fallback mode.
 
 ---
 
-## 6. Implementation Steps (Planned Sequence)
+## 7. Testing Strategy for API Integration
 
-When implementation commences in future steps, coding will proceed in the following order:
-
-1. **Step A: Task Data Model (`Task.kt`)**
-   - Define data model attributes (`id`, `title`, `description`, `isCompleted`).
-
-2. **Step B: Task Repository (`TaskRepository.kt`)**
-   - Implement in-memory state repository with methods for fetching, adding, and one-way completing tasks.
-
-3. **Step C: Task ViewModel & UI State (`TaskViewModel.kt`)**
-   - Define `TaskListUiState` data class including `tasks: List<Task>`, `titleInput`, `descriptionInput`, and `errorMessage: String?`.
-   - Implement ViewModel state handling, input sanitization (`.trim()`), blank-title validation, and one-way completion logic.
-
-4. **Step D: Task List Screen Composable (`TaskListScreen.kt`)**
-   - Construct Material 3 layout with input section (Title + Description + inline error), task cards with multi-line wrapping and status badges, completion action buttons, empty state display, and Day 2 Toast button.
-
-5. **Step E: Integration with `MainActivity.kt`**
-   - Update `MainActivity`'s `setContent` to render `TaskListScreen` within `EmployeeTaskManagerTheme`, ensuring all Day 1 lifecycle callbacks, Logcat messages under tag `"EmployeeApp"`, and Day 2 Toast handlers remain fully operational.
-
-### Implementation Dependencies
-- **A → B:** The repository depends on the `Task` model and its unique ID and default status.
-- **B → C:** The ViewModel depends on repository operations and its task-list `StateFlow`.
-- **C → D:** The screen depends on the ViewModel's `TaskListUiState` and event interface.
-- **D → E:** Activity integration depends on the screen's composable API and its state/event wiring.
-- Model and repository unit tests can be written alongside Steps A and B; ViewModel tests follow Step C. UI/integration and Day 1/Day 2 regression checks follow Step E.
-
-### Codex Review Findings and Plan Revisions
-- **Completion semantics:** Requirements now specify one-way, idempotent Pending → Completed behavior; no toggle back to Pending.
-- **Title length:** No maximum is defined for this phase. Blank/whitespace titles are rejected; long titles wrap, removing the previous undefined “acceptable length limits” requirement.
-- **Data ownership and lifecycle:** The ViewModel creates and retains the repository across configuration changes. The repository owns the in-memory `MutableStateFlow<List<Task>>`; process death can lose this data.
-- **Rapid updates and input retention:** State updates are planned through StateFlow, and input fields are part of `TaskListUiState`; tests are listed for rapid additions and configuration changes.
-- **Preservation and dependencies:** Activity integration remains last and explicitly preserves Day 1/Day 2 functionality and existing dependencies.
-
-## 7. Testing Strategy
-
-### Unit & Integration Testing Plan
-
-1. **Task Model Tests:**
-   - Verify `Task` creation with default `id` (UUID), default `isCompleted = false`, and parameter assignments.
-
-2. **Repository Tests:**
-   - Test adding a task updates `StateFlow`.
-   - Test marking task complete sets `isCompleted = true` and verifies completion is one-way/idempotent (re-invocation preserves completed state).
-   - Test duplicate titles receive unique IDs (`UUID`).
-
-3. **ViewModel & Validation Tests:**
-   - **Empty List Test:** Initial state produces empty task list and empty state flag.
-   - **Valid Task Addition Test:** Submitting valid title and optional description adds task and resets input fields.
-   - **Blank-Title Validation Test:** Submitting blank or whitespace-only title populates `errorMessage` (`"Task title cannot be empty"`) and blocks task addition.
-   - **Duplicate Title Test:** Submitting identical titles creates two distinct items with unique IDs.
-   - **Idempotent Completion Test:** Marking complete updates status one-way and re-clicking preserves completed state.
-
-4. **Configuration Change & State Retention Tests:**
-   - Verify screen rotation retains the in-memory task list and input states via ViewModel scoping.
-
-5. **Day 1 & Day 2 Regression Testing:**
-   - Verify `MainActivity` lifecycle events (`onCreate`, `onStart`, `onResume`, `onPause`, `onStop`) continue to output Logcat debug logs under tag `"EmployeeApp"`.
-   - Verify Day 2 Toast handlers (`onTaskDetailButtonClicked`, `showTaskDetailToast`) execute correctly when triggered from the UI action button.
+When future implementation begins, testing will encompass:
+1. **MockWebServer Unit Tests:** Verify `TaskApiService` parses JSON responses correctly under HTTP 200, 500, and empty array conditions.
+2. **Repository Sync Tests:** Test that successful API fetch updates Room DAO and offline fallback successfully returns cached Room tasks when network throws `IOException`.
+3. **ViewModel UI State Tests:** Verify `TaskViewModel` correctly sets `isLoading`, updates tasks via Room `Flow`, and handles sync failure states.
 
 ---
 
-## 8. Edge Case Handling (Referenced from `docs/REQUIREMENTS.md`)
+## 8. Implementation Sequence (Future Roadmap)
 
-| Edge Case Scenario | Planned Handling Strategy |
-| :--- | :--- |
-| **1. Empty Task List** | Display explicit placeholder text (*"No tasks available. Add a new task to get started!"*). |
-| **2. Empty Task Title** | Block submission; populate `errorMessage` and display inline validation error (`"Task title cannot be empty"`). |
-| **3. Duplicate Task Title** | Allow duplicate titles; assign unique UUID to every task instance. |
-| **4. Very Long Task Title** | Enable multi-line text wrapping on Compose text components. |
-| **5. Rapid Multiple Additions** | Process state updates via `StateFlow` sequentially to prevent race conditions. |
-| **6. Idempotent Completion** | Re-clicking complete on an already completed task preserves completed state cleanly (one-way, Pending $\rightarrow$ Completed). |
-| **7. Status Visibility** | Use distinct Material 3 color badges (Primary for Pending, Secondary/Outline for Completed). |
-| **8. Invalid Whitespace Input** | Apply `.trim()` sanitization on title and description inputs. |
-| **9. Process Destruction & Data Loss** | Document in-memory limitation: process destruction by the OS results in data loss; configuration changes (rotation) are preserved via ViewModel. |
-| **10. Unexpected User Actions** | Handle configuration changes via ViewModel without losing uncommitted input or crashing. |
+1. **Phase 1 (Dependencies):** Add Retrofit, OkHttp, and Kotlinx Serialization / Gson dependencies to `app/build.gradle.kts` (upon trainer approval).
+2. **Phase 2 (Remote Models & API Service):** Implement `TaskResponse` DTO and `TaskApiService` interface.
+3. **Phase 3 (Remote Data Source):** Implement `RemoteTaskDataSource` with safe coroutine exception handling.
+4. **Phase 4 (Repository Integration):** Update `TaskRepository` to coordinate API fetch and Room caching (offline-first sync).
+5. **Phase 5 (ViewModel & UI States):** Update `TaskViewModel` and `TaskListScreen` to display loading indicators, success lists, and offline banners.
+6. **Phase 6 (Testing & Verification):** Write MockWebServer unit tests and verify offline behavior on emulator.
 
 ---
 
-## 9. Risks and Mitigation
+## 9. Risks and Mitigations
 
 | Risk | Impact | Mitigation Strategy |
 | :--- | :--- | :--- |
-| **Overwriting `MainActivity.kt` Logcat Logs** | High | Retain all existing lifecycle overrides (`onStart`, `onResume`, etc.) and `Log.d("EmployeeApp", ...)` logs. |
-| **Disrupting Day 2 Toast Handlers** | High | Keep `onTaskDetailButtonClicked` and `showTaskDetailToast` intact in `MainActivity.kt` and provide an accessible UI trigger in `TaskListScreen`. |
-| **State Loss on Screen Rotation** | Medium | Use `androidx.lifecycle.ViewModel` to hold state and repository data across configuration changes. |
-| **Dependency Compatibility** | Medium | Work within existing Compose BOM `2026.02.01` and installed libraries without modifying Gradle files. |
-| **UI Layout Overcrowding** | Low | Integrate `TaskListScreen` within `Scaffold` container with proper padding and scrollable lists (`LazyColumn`). |
+| **Network Latency / Blocking Main Thread** | High | Enforce IO dispatchers (`Dispatchers.IO`) for all network operations. |
+| **Data Conflict (Local vs Remote)** | Medium | Use Room upsert/replace strategy (`OnConflictStrategy.REPLACE`) keyed by task ID. |
+| **Premature Coding Without Approval** | Critical | Enforce strict Day 6 planning boundary; **no Kotlin source code or Gradle dependency changes** will be made today. |
 
 ---
 
-## 10. Assumptions and Constraints
-
-### Constraints
-1. **Source Code Protection:** Day 1 and Day 2 code structure in `MainActivity.kt` (lifecycle methods, Toast handlers, Logcat logging) must remain preserved and functional.
-2. **Build File Protection:** No edits to `app/build.gradle.kts`, `gradle/libs.versions.toml`, or `AndroidManifest.xml`.
-3. **Planning Phase Constraint:** No Kotlin code implementation during this planning step.
-
-### Assumptions
-- Task data is stored in-memory during Day 3 execution.
-- Jetpack Compose Material 3 components already present in project dependencies are sufficient for UI layout.
-
----
-
-## 11. Review and Approval Status
+## 10. Review and Approval Status
 
 | Status Category | Status |
 | :--- | :--- |
-| **Planning Status** | **REVISED & FINALIZED** |
-| **Coding Status** | **COMPLETED (Day 4 Feature Implementation)** |
-| **Codex Review** | **PASSED** |
+| **Planning Status** | **DAY 6 API INTEGRATION PLANNED** |
+| **Coding Status** | **NOT STARTED (Day 6 Design Only)** |
+| **Codex Review** | **COMPLETED & REVISED** |
 | **Trainer Approval** | **PENDING** |
 
 ---

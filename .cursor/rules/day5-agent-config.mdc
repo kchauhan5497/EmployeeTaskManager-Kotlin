@@ -1,0 +1,12 @@
+---
+description: Week 2 Monday (Day 5) AI agent configuration and project review rules
+alwaysApply: true
+---
+
+# Week 2 Monday: AI Agent Configuration & Review
+
+- Preserve all Week 1 completed work, source code, UI components, dependencies, tests, and Git branches (`feature/task-list`, `feature/ui-enhancement`).
+- Work on branch `training/agent-context`.
+- Week 2 Monday tasks focus strictly on configuring AI agents (`AGENTS.md`, `.cursor/rules/`, `AI_HANDOFF.md`, `CURRENT_STATUS.md`), conducting Cursor architecture review and Codex independent review, and verifying build integrity.
+- Do not modify application source code (`.kt` files in `app/src/main/java`) or redesign UI on Monday.
+- Never claim builds, tests, or verifications passed unless actually executed.
