@@ -1,5 +1,25 @@
 # Debugging and Verification Log
 
+## Day 9 Testing, Verification, and Codex Review Log (2026-11-18)
+
+### Build and Test Verification
+
+- **PASS:** `./gradlew app:assembleDebug` completed with exit status 0 (`BUILD SUCCESSFUL`). APK generated at `app/build/outputs/apk/debug/app-debug.apk`.
+- **PASS:** `./gradlew app:testDebugUnitTest` completed with exit status 0 (`BUILD SUCCESSFUL`). **34 unit tests passed, 0 failed, 0 skipped**.
+- **PASS:** `./gradlew app:connectedDebugAndroidTest` completed with exit status 0 (`BUILD SUCCESSFUL`), verifying instrumented Room persistence and database reopen data/completion restoration.
+
+### Codex Review Findings
+
+- **PASS:** Codebase builds cleanly, unit tests pass, core UI and architectural flows operate correctly.
+- **Low Priority Note:** `TaskViewModelStateTest.kt` imports `TestCoroutineScheduler` but does not use it (unused import warning). No functional defects found in test contracts or application logic.
+
+### Status and Handoff
+
+- Branch: `feature/day9-testing-delivery` (PR #2).
+- Trainer approval remains pending.
+
+---
+
 ## Latest verification after the landscape scrolling fix — 2026-11-18
 
 ### Build and automated tests
@@ -88,9 +108,9 @@ No application source, Gradle file, or test was changed for this documentation u
 
 ---
 
-### Additional Confirmed Defects & Codex Review Fixes
+## Additional Confirmed Defects & Codex Review Fixes
 
-#### Codex Fix 1: ViewModel Repository Observation
+### Codex Fix 1: ViewModel Repository Observation
 - **Defect Description:** `TaskViewModel` initialized `_uiState` snapshot with `repository.tasks.value`, but lacked a reactive collector for background or external updates to `TaskRepository.tasks`.
 - **Root Cause:** If `TaskRepository` modified tasks outside of a direct ViewModel action method, `TaskListUiState` would not automatically react or update Compose UI.
 - **Fix Implemented:** Added an asynchronous coroutine flow collector in `TaskViewModel.init`:
@@ -105,7 +125,7 @@ No application source, Gradle file, or test was changed for this documentation u
   ```
 - **Retest Procedure & Result:** Added unit test `repositoryUpdates_areReflectedInUiState` in `TaskViewModelTest.kt`. Verified via `./gradlew app:testDebugUnitTest` (13/13 tests PASSED).
 
-#### Codex Fix 2: Activity-Scoped ViewModel & Configuration Change Persistence
+### Codex Fix 2: Activity-Scoped ViewModel & Configuration Change Persistence
 - **Defect Description:** Creating a ViewModel instance inside Composable scope risks re-instantiation across Activity re-creations, causing in-memory task repository state to reset upon screen rotation.
 - **Root Cause:** Missing Activity lifecycle scoping for `TaskViewModel`.
 - **Fix Implemented:** Instantiated `TaskViewModel` using Activity lifecycle scope in `MainActivity.kt`:
