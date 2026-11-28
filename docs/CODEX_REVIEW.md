@@ -98,3 +98,42 @@ The two root-level status/log files are untracked copies alongside the tracked `
 ## Final submission recommendation
 
 **FAIL â€” Hold submission for now.** The build and unit tests pass, and the core task flows work in portrait, but the Room versus in-memory architecture conflict, stale documentation, landscape list visibility, and unreviewed working-tree changes remain. Trainer approval is also pending.
+## Day 9 testing review
+
+**Review date:** 2026-11-27  
+**Branch:** `feature/day9-testing-delivery`  
+**Comparison branch:** `feature/day8-debugging`
+
+### Files reviewed
+
+- `app/src/test/java/com/example/employeetaskmanager/TaskViewModelStateTest.kt` (untracked addition)
+- `app/src/test/java/com/example/employeetaskmanager/TaskRepositoryRefreshTest.kt` (untracked addition)
+- `app/src/test/java/com/example/employeetaskmanager/TaskViewModelTest.kt` (preservation check)
+- `app/src/test/java/com/example/employeetaskmanager/TaskRepositoryTest.kt` (preservation check)
+- `app/src/test/java/com/example/employeetaskmanager/FakeTaskDao.kt` (test fixture review)
+- `app/src/main/java/com/example/employeetaskmanager/ui/viewmodel/TaskViewModel.kt` and `data/repository/TaskRepository.kt` (contract review only)
+- `app/build/reports/tests/testDebugUnitTest/index.html` (test result evidence)
+
+### Findings by severity
+
+- **High:** None found in the reviewed Day 9 tests.
+- **Medium:** None found in the reviewed Day 9 tests.
+- **Low:** `TaskViewModelStateTest.kt` imports `TestCoroutineScheduler` but does not use it. This is a harmless warning; removing the unused import is a cleanup recommendation, not a functional fix.
+- **Coverage note:** The repository tests use a fake `TaskApiService`; they verify repository behavior without network access, as required. They do not validate Retrofit/Gson parsing from a real HTTP response. That is outside these repository refresh tests and is not treated as a defect.
+
+### Review observations
+
+- The ViewModel tests use `runTest`, a `StandardTestDispatcher` tied to the test scheduler, and a `CompletableDeferred` gate to hold the refresh call. The suspended-loading assertion is deterministic. The `@After` hook resets `Dispatchers.Main`.
+- The five ViewModel cases cover suspended loading, loading clearing on success and failure, an empty API response, and retaining Room-backed cached tasks on refresh failure.
+- The seven repository cases cover successful result, empty response, supported response mapping (ID, trimmed title and completion; description defaults to empty), task Flow updates, IOException, HTTP 500, and cancellation rethrow.
+- Existing `TaskViewModelTest.kt` and `TaskRepositoryTest.kt` remain present and were not changed. No test was deleted, replaced, renamed, or weakened.
+- The comparison found no tracked file changes and no commits ahead of `feature/day8-debugging`. Git status showed only the two new test files as untracked additions. Therefore, the Day 1–Day 8 tracked implementation and debugging fixes are unchanged in this worktree comparison.
+- The current Gradle HTML report records **34 tests, 0 failures, 0 skipped** for `:app:testDebugUnitTest`. This is evidence for the local test suite at review time. No APK build was run or claimed as part of this review.
+
+### Actual defects and recommended fixes
+
+No actual functional defect was found in the new tests or their exercised contracts. Recommended cleanup: remove the unused `TestCoroutineScheduler` import if the test file is edited later. No production change is recommended. The optional HTTP parsing coverage should only be added if that layer is part of a future test scope.
+
+### Final Day 9 review conclusion
+
+**PASS with one low-priority cleanup note.** The new tests match the existing repository and ViewModel contracts, use deterministic coroutine control where suspension is relevant, make no network requests, and preserve existing tests. Evidence supports the stated 34 passing local unit tests. This conclusion is limited to the reviewed test changes; it does not supersede earlier review findings recorded above or establish an APK build result.
