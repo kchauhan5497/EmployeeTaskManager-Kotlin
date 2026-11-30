@@ -18,10 +18,14 @@ class FakeTaskDao : TaskDao {
         }
     }
 
-    override suspend fun markTaskComplete(taskId: String) {
+    override suspend fun markTaskComplete(taskId: String, timestamp: Long) {
         taskEntities.update { current ->
             current.map { task ->
-                if (task.id == taskId) task.copy(isCompleted = true) else task
+                if (task.id == taskId) task.copy(
+                    isCompleted = true,
+                    updatedAt = timestamp,
+                    syncState = if (task.syncState == "PENDING_INSERT") "PENDING_INSERT" else "PENDING_UPDATE"
+                ) else task
             }
         }
     }

@@ -14,6 +14,6 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: TaskEntity)
 
-    @Query("UPDATE tasks SET isCompleted = 1 WHERE id = :taskId AND isCompleted = 0")
-    suspend fun markTaskComplete(taskId: String)
+    @Query("UPDATE tasks SET isCompleted = 1, updatedAt = :timestamp, syncState = CASE WHEN syncState = 'PENDING_INSERT' THEN 'PENDING_INSERT' ELSE 'PENDING_UPDATE' END WHERE id = :taskId AND isCompleted = 0")
+    suspend fun markTaskComplete(taskId: String, timestamp: Long = System.currentTimeMillis())
 }

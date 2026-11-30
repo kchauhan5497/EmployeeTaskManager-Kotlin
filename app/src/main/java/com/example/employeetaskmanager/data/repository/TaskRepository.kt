@@ -46,7 +46,9 @@ class TaskRepository(
                         id = remoteId.toString(),
                         title = title,
                         description = "",
-                        isCompleted = remote.completed ?: false
+                        isCompleted = remote.completed ?: false,
+                        updatedAt = System.currentTimeMillis(),
+                        syncState = "SYNCED"
                     )
                     taskDao.insertTask(entity)
                 } catch (e: Exception) {
