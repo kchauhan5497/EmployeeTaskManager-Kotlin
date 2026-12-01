@@ -1,5 +1,32 @@
 # Debugging and Verification Log
 
+## Day 11 Reliable Background Sync Log (reviewed 2026-12-01)
+
+### Implementation and automated verification
+
+- **PASS — Source audit:** `TaskSyncWorker` is a `CoroutineWorker`; `TaskSyncManager` schedules unique work with `ExistingWorkPolicy.KEEP`, `NetworkType.CONNECTED`, and exponential backoff (10-second initial delay).
+- **PASS — Source audit:** The worker recovers orphaned `SYNCING` rows, processes `PENDING`, `PENDING_INSERT`, and `PENDING_UPDATE`, retries I/O, 5xx, 408, and 429 failures, and marks other 4xx responses `FAILED`.
+- **PASS — Source audit:** Room database version 2 declares `MIGRATION_1_2`; Retrofit posts task data containing the local ID.
+- **PASS — Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
+- **PASS — Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; Gradle reported 34 tests completed.
+- **PASS — Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; 3 tests, 0 failed, 0 ignored, on Pixel_4 AVD (API 35). These tests cover Room migration/persistence, not complete synchronization.
+
+### Manual emulator verification
+
+- **PASS:** ADB connected; debug APK installed; app opened and displayed the task list.
+- **PASS:** Marking a visible task complete changed its UI status to Completed.
+- **PARTIALLY VERIFIED:** Logcat showed WorkManager scheduling `TaskSyncWorker` and a worker result of `SUCCESS` after the completion action. Room state and the task's server-side state were not independently read back, so this does not prove that task reached `SYNCED` remotely.
+- **NOT VERIFIED:** Manual task creation, airplane-mode/offline recovery, direct Room sync-state inspection, screenshot evidence, and duplicate behavior after a timeout/retry.
+
+### Remote-service limitation
+
+The Retrofit base URL is JSONPlaceholder, a mock API. The request includes the stable client task ID, but JSONPlaceholder does not guarantee persistent server-side storage, retention of that custom UUID, or duplicate-free processing on retry. Production persistence, server-side idempotency, and end-to-end synchronization are **NOT VERIFIED**. Do not describe synchronization as idempotent based only on this implementation.
+
+- Branch audited: `feature/background-sync`
+- Trainer approval remains pending.
+
+---
+
 ## Day 9 Testing, Verification, and Codex Review Log (2026-11-18)
 
 ### Build and Test Verification

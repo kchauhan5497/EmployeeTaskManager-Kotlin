@@ -1,14 +1,14 @@
 # Employee Task Manager — As-Built Architecture
 
-**Document version:** 2.0
-**Updated:** 2026-11-18
-**Scope:** Current Day 4 implementation
+**Document version:** 3.0
+**Updated:** 2026-12-01
+**Scope:** Current Day 11 implementation (Room Persistence + WorkManager Reliable Background Sync)
 
-This document describes the architecture present in the application source. The Day 3 planning documents describe the earlier in-memory proposal; the current application implementation uses Room.
+This document describes the as-built architecture present in the application source.
 
 ## Architecture overview
 
-The app follows a single-Activity Compose UI with a ViewModel, repository, DAO, and Room database:
+The app follows a single-Activity Compose UI with a ViewModel, repository, DAO, Room database, and WorkManager background synchronization:
 
 ```mermaid
 flowchart LR
@@ -17,6 +17,10 @@ flowchart LR
     REPO["TaskRepository<br/>Maps Task and TaskEntity"]
     DAO["TaskDao<br/>Room queries and Flow"]
     DB["TaskDatabase<br/>employee_tasks.db"]
+    WM["WorkManager<br/>TaskSyncManager"]
+    WORKER["TaskSyncWorker<br/>CoroutineWorker"]
+    API["TaskApiService<br/>Retrofit API"]
+
     UI -->|"User actions"| VM
     VM -->|"Add or complete task"| REPO
     REPO -->|"Insert or update"| DAO
@@ -24,74 +28,48 @@ flowchart LR
     REPO -->|"Flow<List<Task>>"| VM
     VM -->|"StateFlow<TaskListUiState>"| UI
     DAO --> DB
+    REPO -->|"Schedule Sync"| WM
+    WM -->|"Network Constraint: CONNECTED"| WORKER
+    WORKER -->|"Fetch pending tasks"| DAO
+    WORKER -->|"POST task data including client ID"| API
 ```
 
 ## Components
 
 ### Activity and dependency setup
 
-`MainActivity` obtains the application-scoped `TaskDatabase` singleton, creates a `TaskRepository` from its `TaskDao`, and supplies the repository through `TaskViewModelFactory` to an Activity-scoped `TaskViewModel`. It hosts `TaskListScreen` inside the app theme and `Scaffold`.
-
-The Activity lifecycle log calls and Day 2 Toast handlers remain in `MainActivity.kt`.
+`MainActivity` obtains the application-scoped `TaskDatabase` singleton, creates a `TaskRepository` from its `TaskDao` and application context, and supplies the repository through `TaskViewModelFactory` to an Activity-scoped `TaskViewModel`. It hosts `TaskListScreen` inside the app theme and `Scaffold`.
 
 ### UI — `TaskListScreen.kt`
 
-The screen collects `TaskViewModel.uiState`. A single screen-level `LazyColumn` owns vertical scrolling:
-
-- Its header item contains the Toast action, Add New Task form, summary cards, Task List heading, and empty-state message.
-- Task cards are keyed lazy items in that same list.
-- There is no nested `LazyColumn`; the form, summary, and task cards can all be reached by scrolling in landscape and portrait.
-- Each card displays a Pending or Completed badge. The completion action is shown only for pending tasks.
+The screen collects `TaskViewModel.uiState`. A single screen-level `LazyColumn` owns vertical scrolling, rendering task cards with pending or completed badges.
 
 ### ViewModel — `TaskViewModel.kt`
 
-The ViewModel exposes `StateFlow<TaskListUiState>` to Compose and collects the repository task flow. It validates blank or whitespace-only titles, maintains form input and error state, delegates add and completion actions, and computes summary counts.
+The ViewModel exposes `StateFlow<TaskListUiState>` to Compose, validating inputs, maintaining form state, and delegating task additions and completions.
 
 ### Repository — `TaskRepository.kt`
 
-The repository observes `TaskDao.observeTasks()` and maps `TaskEntity` values to the `Task` model. Adding a task trims title and description, creates a UUID, and stores it with pending status. Completion is delegated to the DAO.
+The repository observes `TaskDao.observeTasks()`, handles local task mutations (`addTask`, `markTaskComplete`), and triggers background synchronization scheduling via `TaskSyncManager.scheduleSync(context)`.
 
 ### Local data — `TaskDatabase`, `TaskDao`, and `TaskEntity`
 
-- `TaskDatabase` is a Room database with a singleton instance and database name `employee_tasks.db`.
-- `TaskEntity` maps to the `tasks` table and uses the task ID as its primary key.
-- `TaskDao.observeTasks()` returns a Room `Flow<List<TaskEntity>>`.
-- `insertTask` uses `OnConflictStrategy.REPLACE`.
-- Completion uses `UPDATE tasks SET isCompleted = 1 WHERE id = :taskId AND isCompleted = 0`.
+- `TaskDatabase` is a Room database version `2` with `MIGRATION_1_2`.
+- `TaskEntity` includes `id`, `title`, `description`, `isCompleted`, `updatedAt`, and `syncState` (`PENDING_INSERT`, `PENDING_UPDATE`, `PENDING`, `SYNCING`, `SYNCED`, `FAILED`).
+- `TaskDao` provides observers, inserts, completion updates, and pending task queries (`getPendingTasks`, `updateSyncState`).
 
-The task model supplies UUID IDs and defaults new tasks to incomplete.
+### WorkManager & Background Sync — `TaskSyncManager` & `TaskSyncWorker`
 
-## Data flows
+- **`TaskSyncManager`**: Schedules unique background work using `WorkManager.enqueueUniqueWork` with `ExistingWorkPolicy.KEEP` and a connected network constraint (`NetworkType.CONNECTED`).
+- **`TaskSyncWorker`**: A `CoroutineWorker` that recovers orphaned `SYNCING` rows, processes pending local task changes, transitions them through `SYNCING`, posts task data including its local ID, and records `SYNCED` after a successful HTTP response. I/O errors, HTTP 5xx, 408, and 429 return `Result.retry()` after resetting the attempted row to `PENDING`; other HTTP 4xx responses mark it `FAILED`.
 
-### Add task
+### Remote API guarantees
 
-1. Compose input changes update the ViewModel state.
-2. The ViewModel rejects an empty or whitespace-only title with the inline validation message.
-3. For valid input, the ViewModel calls the repository.
-4. The repository trims title and description, creates a pending task with a unique ID, and inserts its entity through the DAO.
-5. Room emits the updated task list; the repository maps it to models, the ViewModel updates UI state, and Compose renders the new task and summary counts.
-
-### Complete task
-
-1. The card action sends the task ID to the ViewModel.
-2. The repository calls the DAO's one-way update query.
-3. Room emits the updated record and the UI displays the Completed badge.
-4. The action is hidden for completed tasks. The DAO update condition makes repeat completion requests leave the completed state unchanged.
-
-## Persistence and lifecycle
-
-Room stores task records in the app database, so task data is designed to survive Activity recreation and process restart. The current instrumented test verifies that records and completion status survive closing and reopening a Room database. That test uses a unique temporary database name; end-to-end app behavior after process restart has **not** been tested.
-
-The Activity-scoped ViewModel also retains form/UI state across configuration changes, but unsubmitted input retention has not been manually verified.
+`TaskApiService` uses JSONPlaceholder, a mock API. The client sends the local task ID in the POST body, but this does not establish that the service persists the request, retains a custom UUID, or deduplicates repeated requests. Server-side persistence, idempotency, and duplicate-free retries are **NOT VERIFIED**. The app's local state transition and WorkManager retry policy do not by themselves guarantee server-side idempotency.
 
 ## Verification recorded
 
-- **Build:** `app:assembleDebug` succeeded after the landscape scrolling change.
-- **Unit tests:** Forced `app:testDebugUnitTest --rerun-tasks` completed successfully; 13 tests passed.
-- **Instrumented test:** `app:connectedDebugAndroidTest` completed successfully on the connected emulator. Its single test checks Room task and completion persistence after database reopen.
-- **Emulator scrolling:** After deploying the updated build, a landscape swipe exposed the summary and task cards; further scrolling advanced through cards. The updated portrait hierarchy also exposed a scrollable screen.
-- Empty-state UI, long-title wrapping, and end-to-end app process restart remain unverified.
-
-## Day 3 planning traceability
-
-The Day 3 plan records an in-memory repository as the proposed initial design. This file documents the Room-backed implementation that is currently in source; it does not claim that the Day 3 in-memory proposal was implemented. Treat the Day 3 plan as planning history and this document as the as-built architecture.
+- **Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
+- **Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; Gradle reported 34 tests completed.
+- **Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; 3 tests, 0 failed, 0 ignored, on Pixel_4 AVD (API 35). Coverage included Room migration and persistence; it did not verify the full sync pipeline.
+- **Manual emulator:** App launch, task-list rendering, and completion UI update were observed. Logcat showed WorkManager scheduling and worker result `SUCCESS`; Room state and server result were not read back. Offline recovery and manual task creation remain **NOT VERIFIED**.

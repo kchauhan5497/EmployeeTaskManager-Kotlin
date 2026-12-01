@@ -1,42 +1,35 @@
 # Current Project Status
 
-**Last Updated:** 2026-11-18
-**Phase:** Day 9 — Testing, Verification, Codex Review, and Delivery Preparation
-**Branch:** `feature/day9-testing-delivery`
-**Pull Request:** PR #2
+**Last Updated:** 2026-12-01
+**Phase:** Day 11 — Reliable Background Sync with WorkManager
+**Branch:** `feature/background-sync`
 
 ## Daily completion overview
 
-- [x] **Day 1: Project setup and environment configuration** — historical completion recorded.
-  - Android Studio project initialization, Gradle Kotlin DSL configuration, baseline single-Activity project, and Git setup.
-- [x] **Day 2: Activity lifecycle, logging, and button event flow** — historical completion recorded.
-  - Lifecycle callbacks and `EmployeeApp` logging in `MainActivity.kt`; Day 2 Toast handler; walkthrough documentation.
-- [x] **Day 3: Plan before coding** — planning documentation completed.
-  - Requirements, development plan, and architecture planning documents were created.
-- [x] **Day 4: Feature implementation and Room storage migration** — historical completion recorded.
-  - Task model, Room-backed repository, ViewModel, Compose task screen, and Activity integration are present.
-- [x] **Days 5–8: Architecture refinement, landscape scrolling, and testing suite expansion** — historical completion recorded.
-  - Expanded unit test coverage across repository, ViewModel, and DAO fakes.
-- [x] **Day 9: Comprehensive Test Verification, Codex Review, and Delivery Preparation** — completed.
-  - Verified 34 unit tests passed (0 failures, 0 skipped), successful debug build, instrumented test execution, and Codex review conclusion.
+- [x] **Day 1–8: Setup, Lifecycle, MVVM Architecture & Testing** — historical completion recorded.
+- [x] **Day 9: Comprehensive Test Verification, Codex Review, and Delivery Preparation** — historical completion recorded.
+- [x] **Day 10: Offline-First Room Persistence & Migration v1->v2** — historical completion recorded.
+- [x] **Day 11: Reliable Background Sync with WorkManager** — completed.
+  - Implemented `TaskSyncWorker` (`CoroutineWorker`) and `TaskSyncManager` for background synchronization.
+  - Configured connected network constraints, unique work scheduling (`ExistingWorkPolicy.KEEP`), and exponential backoff retry handling.
+  - Implemented robust sync state transitions (`PENDING` -> `SYNCING` -> `SYNCED` / `FAILED`) stored safely in Room.
+  - The worker sends the local task ID with each upload. JSONPlaceholder does not guarantee persistence or duplicate-free retries; server-side idempotency is **NOT VERIFIED**.
 
 ## Current implementation
 
-- Tasks are persisted by Room in `employee_tasks.db`.
-- The repository observes Room data through a DAO `Flow`; task completion is one-way.
-- `TaskListScreen` uses one screen-level `LazyColumn` for its header content and keyed task-card items. The Toast action, add form, summary, and list are reachable by vertical scrolling.
-- Completed tasks display a Completed badge and no completion action.
+- Tasks are persisted locally by Room in `employee_tasks.db` (Schema v2).
+- The repository observes Room data through a DAO `Flow`.
+- Local task mutations (`addTask`, `markTaskComplete`) automatically trigger WorkManager background synchronization via `TaskSyncManager`.
+- Network availability triggers `TaskSyncWorker` to process pending rows with exponential backoff on transient failure.
+- The worker handles `PENDING_INSERT` and `PENDING_UPDATE` rows as well as `PENDING`; it moves work through `SYNCING` and records `SYNCED` or `FAILED` based on the result.
 
-## Latest verification (Day 9)
+## Latest verification (Day 11)
 
-- **PASS — Unit tests:** `app:testDebugUnitTest` completed successfully; **34 tests passed, 0 failed, 0 skipped** (covering repository, ViewModel, and fakes).
-- **PASS — Debug build:** `app:assembleDebug` succeeded. APK output located at `app/build/outputs/apk/debug/app-debug.apk`.
-- **PASS — Instrumented test:** `app:connectedDebugAndroidTest` completed successfully, verifying Room persistence and database reopen state restoration.
-- **PASS — Codex review conclusion:** Build and 34 unit tests pass cleanly, core task flows are verified. Note: A low-priority unused import (`TestCoroutineScheduler`) in `TaskViewModelStateTest.kt` was identified during Codex review.
-- **PENDING / NOT COMPLETED:** Trainer final approval and manual device end-to-end demonstrations remain pending.
-
-## Documentation and remaining work
-
-- `docs/ARCHITECTURE.md` describes the current Room-backed implementation.
-- Branch `feature/day9-testing-delivery` (PR #2) contains the Day 9 delivery preparation.
-- Trainer approval is pending.
+- **PASS — Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
+- **PASS — Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; Gradle reported **34 tests completed**.
+- **PASS — Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; **3 tests, 0 failed, 0 ignored** on the Pixel_4 AVD (API 35). Coverage included Room migration and persistence, not end-to-end synchronization.
+- **PASS — Manual emulator checks:** ADB connected; APK installed and app opened; task list displayed; marking a task complete updated its badge; Logcat showed WorkManager scheduling and `TaskSyncWorker` result `SUCCESS`.
+- **PARTIALLY VERIFIED — Manual sync:** WorkManager execution was observed after a completion action, but Room state and the corresponding server-side effect were not read back.
+- **NOT VERIFIED — Manual checks:** Adding a task in the running UI, airplane-mode/offline recovery, Room sync-state readback, and duplicate-free server retries.
+- **NOT VERIFIED — Server guarantees:** JSONPlaceholder is a mock API; persistent storage, preservation of the supplied UUID, server-side idempotency, and production-server synchronization are unproven.
+- **PENDING:** Final trainer approval.
