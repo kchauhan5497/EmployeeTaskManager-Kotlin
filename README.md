@@ -14,6 +14,7 @@ An Android application developed using **Kotlin, Android Studio, Jetpack Compose
 
 - [Project Overview](#project-overview)
 - [Architecture](#architecture)
+- [Day 11 Background Synchronization](#day-11-background-synchronization)
 - [Documentation](#documentation)
 - [Technologies & Tools](#technologies--tools)
 - [Project Directory Structure](#project-directory-structure)
@@ -36,20 +37,31 @@ The **Employee Task Manager** mobile application simplifies workflow coordinatio
 
 ## Architecture
 
-The app follows a modern Android MVVM (Model-View-ViewModel) architecture backed by a local Room database (`employee_tasks.db`):
+The app follows a single-Activity MVVM architecture backed by Room (`employee_tasks.db`) and WorkManager:
 
-- **View (`TaskListScreen.kt`):** Declarative Jetpack Compose UI with screen-level scrolling via a single `LazyColumn`, exposing input fields, summary counters, and task cards.
-- **ViewModel (`TaskViewModel.kt`):** Activity-scoped state holder managing `TaskListUiState`, validating task inputs (non-blank titles), and delegating actions to the repository.
-- **Repository (`TaskRepository.kt`):** Single source of truth mapping domain `Task` models to `TaskEntity` objects and managing operations via `TaskDao`.
-- **Database (`TaskDatabase.kt` & `TaskDao.kt`):** Room SQLite database providing persistent storage and reactive data streams (`Flow<List<TaskEntity>>`).
+- **UI (`TaskListScreen.kt`):** Compose task list with summary counters and completion actions.
+- **ViewModel (`TaskViewModel.kt`):** Exposes `TaskListUiState` and delegates task actions to the repository.
+- **Repository (`TaskRepository.kt`):** Maps `Task` and `TaskEntity`, observes Room, handles local add/completion operations, and schedules synchronization after mutations when an application context is provided.
+- **Local data (`TaskDatabase.kt`, `TaskDao.kt`):** Room schema version 2 with migration `MIGRATION_1_2` and reactive task observation.
+- **Background sync (`TaskSyncManager.kt`, `TaskSyncWorker.kt`):** WorkManager unique work, connected-network constraint, retry backoff, and Room sync-state updates.
+- **Remote API (`TaskApiService.kt`):** Retrofit client using JSONPlaceholder for task reads and upload requests.
+
+## Day 11 Background Synchronization
+
+New local tasks and completion updates are stored in Room and can be queued for background work. WorkManager uses `NetworkType.CONNECTED`, the unique work policy `KEEP`, and exponential backoff. The worker recovers interrupted `SYNCING` rows, sends pending task data including its client ID, and updates local synchronization state based on the response.
+
+**Server limitation:** JSONPlaceholder is a mock API. A successful POST response does not prove persistent server-side storage. The service does not guarantee that a client-supplied UUID is retained or that retries are duplicate-free. Server persistence and server-side idempotency have not been verified.
+
+**Verification:** The debug build and automated test tasks succeeded; the latest recorded run completed 34 unit tests and 3 connected tests (0 failed, 0 ignored). Manual emulator checks verified app launch, task-list display, completion UI update, and WorkManager scheduling/worker completion. Manual task creation, offline recovery, and Room-state inspection remain unverified. See [Current Status](CURRENT_STATUS.md) and [Debugging Log](DEBUGGING_LOG.md) for the evidence boundary.
 
 ---
 
 ## Documentation
 
-- [Day 3 Requirements](docs/REQUIREMENTS.md)
-- [Day 3 Development Plan](docs/DEVELOPMENT_PLAN.md)
-- [As-Built Architecture (Room)](docs/ARCHITECTURE.md)
+- [Day 3 Requirements (historical planning record)](docs/REQUIREMENTS.md)
+- [Day 3 Development Plan (historical planning record)](docs/DEVELOPMENT_PLAN.md)
+- [As-Built Architecture (Room and Day 11 sync)](docs/ARCHITECTURE.md)
+- [Day 7 API Contract and Day 11 mock-server limitation](docs/API_CONTRACT.md)
 - [Architecture Mermaid source](docs/diagrams/architecture.mmd)
 - [Architecture Decisions](docs/DECISIONS.md)
 - [Docs Project Status](docs/CURRENT_STATUS.md)
@@ -87,23 +99,36 @@ EmployeeTaskManager/
 │       │   ├── java/com/example/employeetaskmanager/
 │       │   │   ├── MainActivity.kt
 │       │   │   ├── data/
-│       │   │   │   ├── db/
+│       │   │   │   ├── local/
 │       │   │   │   │   ├── TaskDao.kt
-│       │   │   │   │   └── TaskDatabase.kt
+│       │   │   │   │   ├── TaskDatabase.kt
+│       │   │   │   │   └── TaskEntity.kt
 │       │   │   │   ├── model/
 │       │   │   │   │   └── Task.kt
-│       │   │   │   └── repository/
-│       │   │   │       └── TaskRepository.kt
+│       │   │   │   ├── remote/
+│       │   │   │   │   ├── TaskApiService.kt
+│       │   │   │   │   └── model/TaskResponse.kt
+│       │   │   │   ├── repository/
+│       │   │   │   │   └── TaskRepository.kt
+│       │   │   │   └── sync/
+│       │   │   │       ├── TaskSyncManager.kt
+│       │   │   │       └── TaskSyncWorker.kt
 │       │   │   └── ui/
 │       │   │       ├── screens/
 │       │   │       │   └── TaskListScreen.kt
 │       │   │       ├── theme/
 │       │   │       └── viewmodel/
-│       │   │           └── TaskViewModel.kt
+│       │   │           ├── TaskViewModel.kt
+│       │   │           └── TaskViewModelFactory.kt
 │       │   └── AndroidManifest.xml
-│       └── androidTest/
-│           └── java/com/example/employeetaskmanager/
-│               └── TaskDatabasePersistenceTest.kt
+│       ├── test/java/com/example/employeetaskmanager/
+│       │   ├── TaskRepositoryTest.kt
+│       │   ├── TaskRepositoryRefreshTest.kt
+│       │   ├── TaskViewModelTest.kt
+│       │   └── TaskViewModelStateTest.kt
+│       └── androidTest/java/com/example/employeetaskmanager/
+│           ├── TaskDatabaseMigrationTest.kt
+│           └── TaskDatabasePersistenceTest.kt
 ├── docs/
 │   ├── REQUIREMENTS.md
 │   ├── DEVELOPMENT_PLAN.md
@@ -111,7 +136,10 @@ EmployeeTaskManager/
 │   ├── CURRENT_STATUS.md
 │   ├── DECISIONS.md
 │   ├── DEBUGGING_LOG.md
-│   └── diagrams/architecture.mmd
+│   ├── API_CONTRACT.md
+│   └── diagrams/
+│       ├── architecture.mmd
+│       └── offline-sync.mmd
 ├── AGENTS.md
 ├── build.gradle.kts
 ├── settings.gradle.kts
@@ -166,7 +194,7 @@ EmployeeTaskManager/
   - Verified core features:
     - **Add Task:** Required non-blank title validation, optional description, sanitized input handling.
     - **View Task List:** Scrollable list displaying task items, status counters (Total, Pending, Completed).
-    - **Mark Complete:** One-way, idempotent status transition with visual badge updates ("Pending" $\rightarrow$ "Completed").
+    - **Mark Complete:** One-way completion; repeating completion leaves the task Completed (local completion is idempotent) with visual badge updates ("Pending" $\rightarrow$ "Completed").
     - **Day 2 Action:** Integrated Toast handler button (`"Task Detail Button Click"`).
   - Build and testing verification:
     - Debug APK build passed (`./gradlew app:assembleDebug`).

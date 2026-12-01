@@ -1,7 +1,7 @@
 # Employee Task Manager — As-Built Architecture
 
 **Document version:** 3.0
-**Updated:** 2026-11-18
+**Updated:** 2026-12-01
 **Scope:** Current Day 11 implementation (Room Persistence + WorkManager Reliable Background Sync)
 
 This document describes the as-built architecture present in the application source.
@@ -31,7 +31,7 @@ flowchart LR
     REPO -->|"Schedule Sync"| WM
     WM -->|"Network Constraint: CONNECTED"| WORKER
     WORKER -->|"Fetch pending tasks"| DAO
-    WORKER -->|"Idempotent sync"| API
+    WORKER -->|"POST task data including client ID"| API
 ```
 
 ## Components
@@ -61,10 +61,15 @@ The repository observes `TaskDao.observeTasks()`, handles local task mutations (
 ### WorkManager & Background Sync — `TaskSyncManager` & `TaskSyncWorker`
 
 - **`TaskSyncManager`**: Schedules unique background work using `WorkManager.enqueueUniqueWork` with `ExistingWorkPolicy.KEEP` and a connected network constraint (`NetworkType.CONNECTED`).
-- **`TaskSyncWorker`**: A `CoroutineWorker` that fetches pending local tasks, transitions their sync states (`PENDING` -> `SYNCING` -> `SYNCED`), handles idempotent synchronization, and applies exponential backoff retry criteria (`BackoffPolicy.EXPONENTIAL`) for transient network failures while gracefully capturing permanent client errors (`FAILED`).
+- **`TaskSyncWorker`**: A `CoroutineWorker` that recovers orphaned `SYNCING` rows, processes pending local task changes, transitions them through `SYNCING`, posts task data including its local ID, and records `SYNCED` after a successful HTTP response. I/O errors, HTTP 5xx, 408, and 429 return `Result.retry()` after resetting the attempted row to `PENDING`; other HTTP 4xx responses mark it `FAILED`.
+
+### Remote API guarantees
+
+`TaskApiService` uses JSONPlaceholder, a mock API. The client sends the local task ID in the POST body, but this does not establish that the service persists the request, retains a custom UUID, or deduplicates repeated requests. Server-side persistence, idempotency, and duplicate-free retries are **NOT VERIFIED**. The app's local state transition and WorkManager retry policy do not by themselves guarantee server-side idempotency.
 
 ## Verification recorded
 
-- **Build:** `app:assembleDebug` succeeded.
-- **Unit tests:** `app:testDebugUnitTest` completed successfully; **34 tests passed, 0 failed, 0 skipped**.
-- **Instrumented tests:** `app:connectedDebugAndroidTest` completed successfully (including `TaskDatabaseMigrationTest` and `TaskDatabasePersistenceTest`).
+- **Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
+- **Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; Gradle reported 34 tests completed.
+- **Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; 3 tests, 0 failed, 0 ignored, on Pixel_4 AVD (API 35). Coverage included Room migration and persistence; it did not verify the full sync pipeline.
+- **Manual emulator:** App launch, task-list rendering, and completion UI update were observed. Logcat showed WorkManager scheduling and worker result `SUCCESS`; Room state and server result were not read back. Offline recovery and manual task creation remain **NOT VERIFIED**.

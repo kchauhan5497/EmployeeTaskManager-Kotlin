@@ -123,6 +123,14 @@ class TaskViewModelStateTest {
     ): TaskViewModel {
         val apiService = object : TaskApiService {
             override suspend fun getTasks(): List<TaskResponse> = refreshGate.await()
+
+            override suspend fun createTask(task: com.example.employeetaskmanager.data.remote.TaskRequest): TaskResponse =
+                TaskResponse(
+                    userId = task.userId,
+                    id = task.id?.toIntOrNull(),
+                    title = task.title,
+                    completed = task.completed
+                )
         }
         return TaskViewModel(TaskRepository(dao, apiService))
     }

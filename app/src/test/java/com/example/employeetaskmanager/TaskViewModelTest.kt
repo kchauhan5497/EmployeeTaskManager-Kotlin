@@ -133,6 +133,14 @@ class TaskViewModelTest {
             override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> {
                 throw http500Error
             }
+
+            override suspend fun createTask(task: com.example.employeetaskmanager.data.remote.TaskRequest): com.example.employeetaskmanager.data.remote.model.TaskResponse =
+                com.example.employeetaskmanager.data.remote.model.TaskResponse(
+                    userId = task.userId,
+                    id = task.id?.toIntOrNull(),
+                    title = task.title,
+                    completed = task.completed
+                )
         }
 
         val testRepo = TaskRepository(dao, fakeApiService)
@@ -151,6 +159,14 @@ class TaskViewModelTest {
             override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> {
                 throw timeoutError
             }
+
+            override suspend fun createTask(task: com.example.employeetaskmanager.data.remote.TaskRequest): com.example.employeetaskmanager.data.remote.model.TaskResponse =
+                com.example.employeetaskmanager.data.remote.model.TaskResponse(
+                    userId = task.userId,
+                    id = task.id?.toIntOrNull(),
+                    title = task.title,
+                    completed = task.completed
+                )
         }
 
         val testRepo = TaskRepository(dao, fakeApiService)
@@ -174,6 +190,14 @@ class TaskViewModelTest {
 
         val fakeApiService = object : com.example.employeetaskmanager.data.remote.TaskApiService {
             override suspend fun getTasks(): List<com.example.employeetaskmanager.data.remote.model.TaskResponse> = mockTasks
+
+            override suspend fun createTask(task: com.example.employeetaskmanager.data.remote.TaskRequest): com.example.employeetaskmanager.data.remote.model.TaskResponse =
+                com.example.employeetaskmanager.data.remote.model.TaskResponse(
+                    userId = task.userId,
+                    id = task.id?.toIntOrNull(),
+                    title = task.title,
+                    completed = task.completed
+                )
         }
 
         val testRepo = TaskRepository(dao, fakeApiService)

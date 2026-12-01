@@ -74,8 +74,12 @@ When remote tasks are fetched successfully, they are mapped into local Room enti
 
 ---
 
-## 6. Error Handling & Offline Fallback
+## 6. Error Handling & Offline Fallback (Day 7 read path)
 
-- **Network Failure / Offline (`IOException`):** Caught safely by the repository; the application falls back to existing Room cached tasks (`employee_tasks.db`) and exposes an offline notification banner or message.
-- **Server Errors (5xx / 4xx):** Caught via Retrofit/HttpException; logs the error and gracefully falls back to local Room database cache.
-- **Empty Response:** Handled by Room upsert; if the server returns an empty list `[]`, local data remains intact or emits empty state.
+- **Network Failure / Offline (`IOException`):** The repository reports refresh failure; Room remains the local source of task data.
+- **Server Errors (5xx / 4xx):** The refresh path reports failure and retains locally stored tasks.
+- **Empty Response:** The repository processes an empty response without deleting existing local rows.
+
+## 7. Day 11 Task Upload and Mock-Service Limitation
+
+The Day 11 implementation adds `POST /todos` through `TaskApiService.createTask`. The request body contains the local task ID, title, and completion value. JSONPlaceholder is a mock API: a successful response is not proof of persistent storage. The service does not guarantee retention of a custom UUID or duplicate-free processing when a request is retried. Server persistence, idempotency, and end-to-end synchronization are **NOT VERIFIED**.
