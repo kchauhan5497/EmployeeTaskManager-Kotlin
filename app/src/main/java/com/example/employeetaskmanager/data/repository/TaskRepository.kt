@@ -1,11 +1,13 @@
 package com.example.employeetaskmanager.data.repository
 
+import android.content.Context
 import com.example.employeetaskmanager.data.local.TaskDao
 import com.example.employeetaskmanager.data.local.TaskEntity
 import com.example.employeetaskmanager.data.local.toEntity
 import com.example.employeetaskmanager.data.local.toTask
 import com.example.employeetaskmanager.data.model.Task
 import com.example.employeetaskmanager.data.remote.TaskApiService
+import com.example.employeetaskmanager.data.sync.TaskSyncManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -13,7 +15,8 @@ import java.util.UUID
 
 class TaskRepository(
     private val taskDao: TaskDao,
-    private val taskApiService: TaskApiService = TaskApiService.create()
+    private val taskApiService: TaskApiService = TaskApiService.create(),
+    private val context: Context? = null
 ) {
     val tasks: Flow<List<Task>> = taskDao.observeTasks().map { entities ->
         entities.map { it.toTask() }
@@ -28,10 +31,12 @@ class TaskRepository(
                 isCompleted = false
             ).toEntity()
         )
+        context?.let { TaskSyncManager.scheduleSync(it) }
     }
 
     suspend fun markTaskComplete(taskId: String) {
         taskDao.markTaskComplete(taskId)
+        context?.let { TaskSyncManager.scheduleSync(it) }
     }
 
     suspend fun refreshTasks(): Result<Unit> {

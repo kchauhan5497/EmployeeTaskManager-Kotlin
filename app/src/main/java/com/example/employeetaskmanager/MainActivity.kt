@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import com.example.employeetaskmanager.data.local.TaskDatabase
+import com.example.employeetaskmanager.data.remote.TaskApiService
 import com.example.employeetaskmanager.data.repository.TaskRepository
 import com.example.employeetaskmanager.ui.viewmodel.TaskViewModelFactory
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         android.util.Log.d("EmployeeApp", "MainActivity started")
         enableEdgeToEdge()
-        val repository = TaskRepository(TaskDatabase.getInstance(application).taskDao())
+        val repository = TaskRepository(
+            taskDao = TaskDatabase.getInstance(application).taskDao(),
+            taskApiService = TaskApiService.create(),
+            context = application
+        )
         val taskViewModel = ViewModelProvider(
             this,
             TaskViewModelFactory(repository)

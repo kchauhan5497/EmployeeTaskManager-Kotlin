@@ -1,0 +1,26 @@
+flowchart TD
+    subgraph Local Storage [Room Database]
+        DB[(employee_tasks.db)] -->|Flow<List<TaskEntity>>| DAO[TaskDao]
+    end
+
+    subgraph Repository Layer [Data Layer]
+        DAO --> REPO[TaskRepository]
+        REPO -->|Add / Complete| SCHEDULER[TaskSyncManager]
+    end
+
+    subgraph Background Sync [WorkManager]
+        SCHEDULER -->|Enqueue Unique Work<br/>ExistingWorkPolicy.KEEP| WM[WorkManager]
+        WM -->|Network Constraint: CONNECTED| WORKER[TaskSyncWorker<br/>CoroutineWorker]
+    end
+
+    subgraph Remote API [Network Layer]
+        WORKER -->|Idempotent Push/Sync| API[TaskApiService<br/>Retrofit]
+        API --> SRV[Remote Server]
+    end
+
+    subgraph "Sync States & Retry Logic"
+        WORKER -->|PENDING -> SYNCING -> SYNCED| DB
+        WORKER -->|Transient Failure: IOException / 5xx| RETRY["Result.retry() <br/> Exponential Backoff"]
+        RETRY --> WORKER
+        WORKER -->|Permanent Client Error: 4xx| FAILED["Mark FAILED <br/> No Infinite Retry"]
+    end

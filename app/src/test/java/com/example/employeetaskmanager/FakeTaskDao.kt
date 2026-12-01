@@ -29,4 +29,24 @@ class FakeTaskDao : TaskDao {
             }
         }
     }
+
+    override suspend fun getPendingTasks(): List<TaskEntity> {
+        return taskEntities.value.filter { it.syncState in listOf("PENDING", "PENDING_INSERT", "PENDING_UPDATE") }
+    }
+
+    override suspend fun resetSyncingTasksToPending() {
+        taskEntities.update { current ->
+            current.map { task ->
+                if (task.syncState == "SYNCING") task.copy(syncState = "PENDING") else task
+            }
+        }
+    }
+
+    override suspend fun updateSyncState(taskId: String, syncState: String) {
+        taskEntities.update { current ->
+            current.map { task ->
+                if (task.id == taskId) task.copy(syncState = syncState) else task
+            }
+        }
+    }
 }
