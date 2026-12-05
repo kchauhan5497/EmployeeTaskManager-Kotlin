@@ -39,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.employeetaskmanager.data.model.Task
 import com.example.employeetaskmanager.onTaskDetailButtonClicked
 import com.example.employeetaskmanager.ui.viewmodel.TaskViewModel
@@ -58,7 +58,7 @@ fun TaskListScreen(
     modifier: Modifier = Modifier,
     onTaskDetailClick: (Context) -> Unit = { context -> onTaskDetailButtonClicked(context) }
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     val totalTasks = uiState.totalTasks
@@ -73,13 +73,46 @@ fun TaskListScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Loading Progress Indicator (Day 7 API Sync State)
+        // Loading Progress Indicator (Day 7 / Day 12 API Sync State)
         if (uiState.isLoading) {
             item {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+        }
+
+        // Slow API Experiment Banner (Day 12 Requirement)
+        if (uiState.isSlowApiRunning) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Slow API Experiment Running (6s delay). UI remains fully responsive!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
 
@@ -196,7 +229,7 @@ fun TaskListScreen(
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary
                             ),
-                            enabled = !uiState.isLoading
+                            enabled = !uiState.isLoading && !uiState.isSlowApiRunning
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
@@ -206,6 +239,23 @@ fun TaskListScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(text = "Sync API", fontWeight = FontWeight.SemiBold)
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Day 12 Slow API Experiment Trigger Button
+                    OutlinedButton(
+                        onClick = { viewModel.runSlowApiExperiment() },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !uiState.isLoading && !uiState.isSlowApiRunning
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = "Run 6s Slow API Experiment", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -358,6 +408,7 @@ fun TaskListScreen(
             ) { _, task ->
                 TaskItemCard(
                     task = task,
+                    isCompleting = uiState.completingTaskIds.contains(task.id),
                     onMarkComplete = { viewModel.markTaskComplete(task.id) }
                 )
             }
@@ -549,6 +600,7 @@ private fun TaskSummaryCard(
 @Composable
 fun TaskItemCard(
     task: Task,
+    isCompleting: Boolean,
     onMarkComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -597,6 +649,7 @@ fun TaskItemCard(
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = onMarkComplete,
+                    enabled = !isCompleting,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary
                     ),
@@ -604,7 +657,10 @@ fun TaskItemCard(
                     shape = MaterialTheme.shapes.small,
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
                 ) {
-                    Text(text = "Mark Complete", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (isCompleting) "Completing..." else "Mark Complete",
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

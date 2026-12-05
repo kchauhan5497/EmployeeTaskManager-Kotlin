@@ -14,13 +14,16 @@ flowchart TD
     end
 
     subgraph Remote API [Network Layer]
-        WORKER -->|Idempotent Push/Sync| API[TaskApiService<br/>Retrofit]
-        API --> SRV[Remote Server]
+        WORKER -->|Transmit Stable UUID<br/>TaskRequest| API[TaskApiService<br/>Retrofit]
+        API --> SRV[Remote Server / JSONPlaceholder]
     end
 
-    subgraph "Sync States & Retry Logic"
-        WORKER -->|PENDING -> SYNCING -> SYNCED| DB
-        WORKER -->|Transient Failure: IOException / 5xx| RETRY["Result.retry() <br/> Exponential Backoff"]
-        RETRY --> WORKER
-        WORKER -->|Permanent Client Error: 4xx| FAILED["Mark FAILED <br/> No Infinite Retry"]
+    subgraph "Sync States, Retry & Recovery Logic"
+        WORKER -->|Startup: resetSyncingTasksToPending| RECOVER["Orphaned SYNCING -> PENDING"]
+        RECOVER --> PENDING["PENDING / PENDING_INSERT / PENDING_UPDATE"]
+        PENDING -->|Worker: updateSyncState SYNCING| SYNCING[SYNCING]
+        SYNCING -->|Success Response| SYNCED[SYNCED]
+        SYNCING -->|Transient Error: IOException / 5xx| RETRY["Result.retry() <br/> Exponential Backoff"]
+        RETRY --> PENDING
+        SYNCING -->|Permanent Error: 4xx| FAILED[FAILED]
     end

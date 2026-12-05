@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 
 class FakeTaskDao : TaskDao {
     private val taskEntities = MutableStateFlow<List<TaskEntity>>(emptyList())
+    var markCompleteCallCount = 0
 
     override fun observeTasks(): Flow<List<TaskEntity>> = taskEntities.asStateFlow()
 
@@ -19,6 +20,7 @@ class FakeTaskDao : TaskDao {
     }
 
     override suspend fun markTaskComplete(taskId: String, timestamp: Long) {
+        markCompleteCallCount++
         taskEntities.update { current ->
             current.map { task ->
                 if (task.id == taskId) task.copy(
