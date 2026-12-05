@@ -1,15 +1,33 @@
 # Debugging and Verification Log
 
+## Day 14 Automated Reliability Tests Log (2026-12-02)
+
+### Automated Reliability Scenarios (`TaskReliabilityScenariosTest.kt`)
+- **Scenario 1 (Offline Create â†’ Restart â†’ Online Sync):** Verified local persistence of pending tasks, state survival across database reopening, and successful synchronization when online. (`PASSED`)
+- **Scenario 2 (Network Lost During Upload):** Simulated network drop (IOException), verified retention of local task data in pending state, and confirmed retry mechanism. (`PASSED`)
+- **Scenario 3 (Repeated Taps):** Verified that rapid repeated taps on completion are filtered by `completingTaskIds`, preventing duplicate repository writes. (`PASSED`)
+- **Scenario 4 (Rotation During Loading):** Verified that slow loading/refresh operations are safely cancelled (`refreshJob?.cancel()`) and UI state remains consistent. (`PASSED`)
+- **Scenario 5 (Process Death and Recovery):** Verified that tasks left in `"SYNCING"` state are automatically recovered to `"PENDING"` via `resetSyncingTasksToPending()`. (`PASSED`)
+
+### Build and Test Execution Results
+- **PASS â€” Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
+- **PASS â€” Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; **45 tests passed, 0 failed**.
+- **PASS â€” Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; **3 tests passed, 0 failed** on Pixel_4 AVD (API 35).
+
+---
+
+# Debugging and Verification Log
+
 ## Day 11 Reliable Background Sync Log (reviewed 2026-12-01)
 
 ### Implementation and automated verification
 
-- **PASS — Source audit:** `TaskSyncWorker` is a `CoroutineWorker`; `TaskSyncManager` schedules unique work with `ExistingWorkPolicy.KEEP`, `NetworkType.CONNECTED`, and exponential backoff (10-second initial delay).
-- **PASS — Source audit:** The worker recovers orphaned `SYNCING` rows, processes `PENDING`, `PENDING_INSERT`, and `PENDING_UPDATE`, retries I/O, 5xx, 408, and 429 failures, and marks other 4xx responses `FAILED`.
-- **PASS — Source audit:** Room database version 2 declares `MIGRATION_1_2`; Retrofit posts task data containing the local ID.
-- **PASS — Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
-- **PASS — Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; Gradle reported 34 tests completed.
-- **PASS — Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; 3 tests, 0 failed, 0 ignored, on Pixel_4 AVD (API 35). These tests cover Room migration/persistence, not complete synchronization.
+- **PASS ΓÇö Source audit:** `TaskSyncWorker` is a `CoroutineWorker`; `TaskSyncManager` schedules unique work with `ExistingWorkPolicy.KEEP`, `NetworkType.CONNECTED`, and exponential backoff (10-second initial delay).
+- **PASS ΓÇö Source audit:** The worker recovers orphaned `SYNCING` rows, processes `PENDING`, `PENDING_INSERT`, and `PENDING_UPDATE`, retries I/O, 5xx, 408, and 429 failures, and marks other 4xx responses `FAILED`.
+- **PASS ΓÇö Source audit:** Room database version 2 declares `MIGRATION_1_2`; Retrofit posts task data containing the local ID.
+- **PASS ΓÇö Build:** `app:assembleDebug` completed with `BUILD SUCCESSFUL`.
+- **PASS ΓÇö Unit tests:** `app:testDebugUnitTest` completed with `BUILD SUCCESSFUL`; Gradle reported 34 tests completed.
+- **PASS ΓÇö Instrumented tests:** `app:connectedDebugAndroidTest` completed with `BUILD SUCCESSFUL`; 3 tests, 0 failed, 0 ignored, on Pixel_4 AVD (API 35). These tests cover Room migration/persistence, not complete synchronization.
 
 ### Manual emulator verification
 
@@ -47,7 +65,7 @@ The Retrofit base URL is JSONPlaceholder, a mock API. The request includes the s
 
 ---
 
-## Latest verification after the landscape scrolling fix — 2026-11-18
+## Latest verification after the landscape scrolling fix ΓÇö 2026-11-18
 
 ### Build and automated tests
 
@@ -166,9 +184,9 @@ No application source, Gradle file, or test was changed for this documentation u
 
 ## Historical Audits
 
-### 2026-11-17 — Day 3 documentation audit
+### 2026-11-17 ΓÇö Day 3 documentation audit
 
 - **Scope:** Documentation and project context only.
-- **Findings corrected:** Completion requirement wording that implied toggling; undefined maximum title length; plan diagram’s unclear storage ownership/lifecycle; missing explicit step dependencies and Codex review findings; missing context/status records; stale README Day 3 roadmap wording.
+- **Findings corrected:** Completion requirement wording that implied toggling; undefined maximum title length; plan diagramΓÇÖs unclear storage ownership/lifecycle; missing explicit step dependencies and Codex review findings; missing context/status records; stale README Day 3 roadmap wording.
 - **Mermaid:** Source reviewed for declaration, nodes, edge syntax, labels, and no embedded Markdown fences.
 - **Result:** Day 3 documentation aligned.
