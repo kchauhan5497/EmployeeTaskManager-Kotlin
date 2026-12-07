@@ -1,0 +1,60 @@
+erDiagram
+    USERS ||--o{ STORE_ASSIGNMENTS : "assigned to"
+    STORES ||--o{ STORE_ASSIGNMENTS : "assigned in"
+    STORES ||--o{ STORE_VISITS : "visited"
+    USERS ||--o{ STORE_VISITS : "conducted by"
+    STORE_VISITS ||--o{ VISIT_AUDITS : "contains"
+    STORE_VISITS ||--o{ TASKS : "associated with"
+
+    USERS {
+        string user_id PK
+        string email
+        string full_name
+        string role
+        string token
+    }
+
+    STORES {
+        string store_id PK
+        string code
+        string name
+        string address
+        string city
+        string contact_person
+        string phone
+        string status
+    }
+
+    STORE_ASSIGNMENTS {
+        string assignment_id PK
+        string user_id FK
+        string store_id FK
+        string assigned_date
+    }
+
+    STORE_VISITS {
+        string visit_id PK
+        string store_id FK
+        string user_id FK
+        string check_in_time
+        string check_out_time
+        string sync_status
+    }
+
+    VISIT_AUDITS {
+        string audit_id PK
+        string visit_id FK
+        string item_sku
+        int stock_count
+        boolean is_out_of_stock
+        string photo_url
+    }
+
+    TASKS {
+        string id PK
+        string title
+        string description
+        boolean isCompleted
+        string syncState
+        string updatedAt
+    }

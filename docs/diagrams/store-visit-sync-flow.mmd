@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    actor User as Field Representative
+    participant UI as StoreSelectionScreen / LoginScreen
+    participant VM as StoreSelectionViewModel / LoginViewModel
+    participant REPO as AuthRepository / StoreRepository
+    participant SESS as SessionManager (SharedPreferences)
+    participant API as Mock Auth / Store API
+
+    User->>UI: Enter email & password
+    UI->>VM: login(email, password)
+    VM->>REPO: authenticate(email, password)
+    REPO->>API: POST /api/v1/auth/login
+    API-->>REPO: 200 OK (AuthToken + UserSession)
+    REPO-->>VM: AuthResult.Success(session)
+    VM->>SESS: saveSession(userSession)
+    VM-->>UI: LoginUiState.Success
+    UI->>UI: Navigate to StoreSelectionScreen
+
+    User->>UI: View Assigned Stores
+    UI->>VM: loadAssignedStores()
+    VM->>REPO: getAssignedStores(userId)
+    REPO->>API: GET /api/v1/stores/assigned
+    API-->>REPO: 200 OK (List<StoreDto>)
+    REPO-->>VM: List<Store>
+    VM-->>UI: StoreSelectionUiState.Success(stores)
+
+    User->>UI: Type search query ("Central")
+    UI->>VM: onSearchQueryChanged("Central")
+    VM-->>UI: StoreSelectionUiState.Success(filteredStores)
+
+    User->>UI: Tap "Select Store"
+    UI->>VM: selectStore(store)
+    VM-->>UI: Navigates to Task & Store Visit Workspace

@@ -6,11 +6,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.ViewModelProvider
-import com.example.employeetaskmanager.data.local.TaskDatabase
-import com.example.employeetaskmanager.data.remote.TaskApiService
-import com.example.employeetaskmanager.data.repository.TaskRepository
-import com.example.employeetaskmanager.ui.viewmodel.TaskViewModelFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -26,28 +21,60 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.example.employeetaskmanager.ui.screens.TaskListScreen
+import androidx.lifecycle.ViewModelProvider
+import com.example.employeetaskmanager.data.auth.AuthRepositoryImpl
+import com.example.employeetaskmanager.data.auth.SessionManager
+import com.example.employeetaskmanager.data.local.TaskDatabase
+import com.example.employeetaskmanager.data.remote.TaskApiService
+import com.example.employeetaskmanager.data.repository.TaskRepository
+import com.example.employeetaskmanager.data.store.StoreRepositoryImpl
+import com.example.employeetaskmanager.ui.auth.LoginViewModel
+import com.example.employeetaskmanager.ui.auth.LoginViewModelFactory
+import com.example.employeetaskmanager.ui.navigation.StoreVisitApp
+import com.example.employeetaskmanager.ui.store.StoreSelectionViewModel
+import com.example.employeetaskmanager.ui.store.StoreSelectionViewModelFactory
 import com.example.employeetaskmanager.ui.theme.EmployeeTaskManagerTheme
+import com.example.employeetaskmanager.ui.viewmodel.TaskViewModel
+import com.example.employeetaskmanager.ui.viewmodel.TaskViewModelFactory
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         android.util.Log.d("EmployeeApp", "MainActivity started")
         enableEdgeToEdge()
-        val repository = TaskRepository(
+
+        val taskRepository = TaskRepository(
             taskDao = TaskDatabase.getInstance(application).taskDao(),
             taskApiService = TaskApiService.create(),
             context = application
         )
         val taskViewModel = ViewModelProvider(
             this,
-            TaskViewModelFactory(repository)
-        )[com.example.employeetaskmanager.ui.viewmodel.TaskViewModel::class.java]
+            TaskViewModelFactory(taskRepository)
+        )[TaskViewModel::class.java]
+
+        val sessionManager = SessionManager(applicationContext)
+        val authRepository = AuthRepositoryImpl()
+        val storeRepository = StoreRepositoryImpl()
+
+        val loginViewModel = ViewModelProvider(
+            this,
+            LoginViewModelFactory(authRepository, sessionManager)
+        )[LoginViewModel::class.java]
+
+        val storeSelectionViewModel = ViewModelProvider(
+            this,
+            StoreSelectionViewModelFactory(storeRepository, sessionManager)
+        )[StoreSelectionViewModel::class.java]
+
         setContent {
             EmployeeTaskManagerTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    TaskListScreen(
-                        viewModel = taskViewModel,
+                    StoreVisitApp(
+                        sessionManager = sessionManager,
+                        loginViewModel = loginViewModel,
+                        storeSelectionViewModel = storeSelectionViewModel,
+                        taskViewModel = taskViewModel,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }

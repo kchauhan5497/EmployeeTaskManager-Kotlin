@@ -1,0 +1,41 @@
+flowchart TD
+    subgraph UI Layer [Jetpack Compose UI]
+        APP["StoreVisitApp (Navigation Host)"]
+        LOGIN_UI["LoginScreen"]
+        STORE_UI["StoreSelectionScreen"]
+        TASK_UI["TaskListScreen (Week 1-3)"]
+    end
+
+    subgraph State Layer [ViewModels]
+        LOGIN_VM["LoginViewModel"]
+        STORE_VM["StoreSelectionViewModel"]
+        TASK_VM["TaskViewModel"]
+    end
+
+    subgraph Repository Layer [Repositories and Managers]
+        SESSION["SessionManager (SharedPreferences)"]
+        AUTH_REPO["AuthRepository"]
+        STORE_REPO["StoreRepository"]
+        TASK_REPO["TaskRepository"]
+    end
+
+    subgraph Local Storage [Database and Workers]
+        ROOM_DB[(Room Database)]
+        WORKER[WorkManager Sync]
+    end
+
+    APP --> LOGIN_UI
+    APP --> STORE_UI
+    APP --> TASK_UI
+
+    LOGIN_UI --> LOGIN_VM
+    STORE_UI --> STORE_VM
+    TASK_UI --> TASK_VM
+
+    LOGIN_VM --> AUTH_REPO
+    LOGIN_VM --> SESSION
+    STORE_VM --> STORE_REPO
+    STORE_VM --> SESSION
+    TASK_VM --> TASK_REPO
+    TASK_REPO --> ROOM_DB
+    TASK_REPO --> WORKER
